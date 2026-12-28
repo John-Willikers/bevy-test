@@ -13,6 +13,7 @@ You need [Rust](https://rustup.rs) 1.97.1 or newer and, on Linux, Bevy's
 cargo run             # play
 cargo run --release   # play with full optimisation
 cargo test            # run the tests
+cargo run -- --gallery bakery   # look at one department's item models
 ```
 
 The first build takes several minutes, because the dependencies are optimised
@@ -41,4 +42,5 @@ Areas only talk to each other through the types and messages in `src/core.rs`.
 - `src/catalogue.rs`: the 96 item kinds, 12 for each of the 8 departments
 - `src/models.rs`: turns recipes into meshes and spawns items; the recipes are
   in `src/models/food.rs` and `src/models/household.rs`
+- `src/gallery.rs`: the debug view behind `--gallery`
 - `src/test_scene.rs`: the temporary scene
