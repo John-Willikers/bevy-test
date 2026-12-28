@@ -11,7 +11,7 @@ use crate::{audio::star_mesh, core::*};
 /// How near the player has to be, in metres.
 const RANGE: f32 = 8.0;
 /// Seconds between two twinkles on an item, on average.
-const INTERVAL: f32 = 0.55;
+const INTERVAL: f32 = 0.4;
 /// Seconds a twinkle lasts.
 const LIFE: f32 = 0.8;
 
@@ -115,7 +115,7 @@ fn add_twinkles(
             Twinkle {
                 age: 0.0,
                 // Not too small to see from afar.
-                size: (0.02 * distance).clamp(0.045, 0.11),
+                size: (0.025 * distance).clamp(0.06, 0.15),
             },
             Mesh3d(look.mesh.clone()),
             MeshMaterial3d(look.material.clone()),

@@ -108,12 +108,12 @@ impl Packer<'_, '_> {
             .items
             .get(item)
             .map_or(place, |(_, item_at)| item_at.reparented_to(box_at));
-        self.commands.entity(item).remove::<Carried>().insert((
-            Packed { packing_box },
-            ChildOf(packing_box),
-            from,
-            Hop::new(from, place),
-        ));
+        self.commands
+            .entity(item)
+            .remove::<Carried>()
+            // First, so that the item isn't a body when it gets its parent.
+            .insert(Packed { packing_box })
+            .insert((ChildOf(packing_box), from, Hop::new(from, place)));
         self.packed.write(ItemPacked {
             item,
             kind,
@@ -323,17 +323,7 @@ mod tests {
 
         // It comes to stand in its compartment, and stays there.
         step(&mut app, 2 * SECOND);
-        let item = app.world().entity(items[0]);
-        assert_eq!(item.get::<Packed>().unwrap().packing_box, boxes[0]);
-        assert_eq!(item.get::<ChildOf>().unwrap().parent(), boxes[0]);
-        assert!(item.contains::<RigidBodyDisabled>() && item.contains::<ColliderDisabled>());
-        assert!(!item.contains::<Carried>());
-        let (place, goal) = (
-            item.get::<Transform>().unwrap(),
-            packed_place(ItemKind(0), 0),
-        );
-        assert!(place.translation.distance(goal.translation) < 1e-3);
-        assert!((place.scale - goal.scale).length() < 1e-4);
+        assert_in_place(&app, boxes[0]);
     }
 
     #[test]
@@ -375,6 +365,17 @@ mod tests {
         let after = *app.world().get::<Transform>(boxes[0]).unwrap();
         assert!(after.rotation.angle_between(before.rotation) < 1e-3);
         assert!(after.translation.distance(before.translation) < 1e-4);
+
+        // What is inside follows the box, and goes nowhere by itself, however
+        // the box is turned and moved.
+        for turn in 1..60 {
+            let mut place = app.world_mut().get_mut::<Transform>(boxes[0]).unwrap();
+            place.rotate_y(0.02 * turn as f32);
+            place.translation.y += 0.01;
+            step(&mut app, 1);
+        }
+        step(&mut app, 5 * SECOND);
+        assert_in_place(&app, boxes[0]);
     }
 
     #[test]

@@ -16,7 +16,8 @@ use avian3d::{dynamics::solver::islands::WakeBody, prelude::*};
 use bevy::prelude::*;
 
 use crate::{
-    core::{BOX_CAPACITY, ItemKind, Packed, PackingBox},
+    core::{BOX_CAPACITY, Item, ItemKind, Packed, PackingBox},
+    models::ItemAssets,
     warehouse::{PackingBoxAssets, spawn_packing_box},
 };
 
@@ -35,7 +36,8 @@ impl Plugin for PackingPlugin {
             sparkle::plugin,
             closing::plugin,
         ))
-        .add_observer(leave_physics);
+        .add_observer(leave_physics)
+        .add_observer(become_body);
         #[cfg(debug_assertions)]
         app.add_plugins(debug_key::plugin);
     }
@@ -66,17 +68,19 @@ pub fn restore_packing_box(
     });
     if let Some(kind) = kind {
         for (index, &item) in items.iter().enumerate() {
-            commands.entity(item).insert((
-                Packed { packing_box },
-                ChildOf(packing_box),
-                motion::packed_place(kind, index),
-            ));
+            commands
+                .entity(item)
+                // First, so that the item isn't a body when it gets its parent.
+                .insert(Packed { packing_box })
+                .insert((ChildOf(packing_box), motion::packed_place(kind, index)));
         }
     }
     packing_box
 }
 
-/// Items can also get in a box straight from the floor.
+/// A packed item is no body at all, not just a disabled one. For bodies that
+/// are children, the physics engine keeps calculating the [`Transform`] from
+/// its own idea of where the parent is, and they creep out of a moved box.
 fn leave_physics(
     packed: On<Add<Packed>>,
     sleeping: Query<(), With<Sleeping>>,
@@ -86,22 +90,38 @@ fn leave_physics(
     if sleeping.contains(packed.entity) {
         commands.queue_silenced(WakeBody(packed.entity));
     }
-    commands.entity(packed.entity).insert((
-        RigidBodyDisabled,
-        ColliderDisabled,
-        LinearVelocity::ZERO,
-        AngularVelocity::ZERO,
-    ));
+    commands
+        .entity(packed.entity)
+        .insert((RigidBodyDisabled, ColliderDisabled))
+        // One at a time: a collider without its body is reported as a mistake.
+        .remove::<Collider>()
+        .remove::<RigidBody>();
+}
+
+/// The item is a body again, but still a disabled one, as in the basket.
+fn become_body(
+    packed: On<Remove<Packed>>,
+    items: Query<&Item>,
+    assets: Res<ItemAssets>,
+    mut commands: Commands,
+) {
+    if let Ok(item) = items.get(packed.entity) {
+        // The item may also be gone altogether.
+        commands
+            .entity(packed.entity)
+            .try_insert((RigidBody::Dynamic, assets.collider(item.kind)));
+    }
 }
 
 #[cfg(test)]
 mod test_support {
+    use avian3d::{dynamics::solver::solver_body::SolverBodyIndex, prelude::*};
     use bevy::prelude::*;
 
     pub use crate::carry::test_support::*;
     use crate::{
         core::*,
-        packing::{PackingPlugin, supply::BoxSupply},
+        packing::{PackingPlugin, motion::packed_place, supply::BoxSupply},
         warehouse::WarehousePlugin,
     };
 
@@ -137,6 +157,27 @@ mod test_support {
 
     pub fn contents(app: &App, packing_box: Entity) -> &PackingBox {
         app.world().get::<PackingBox>(packing_box).unwrap()
+    }
+
+    /// Checks that all items of the box stand in their compartments, and that
+    /// physics has nothing to do with them.
+    pub fn assert_in_place(app: &App, packing_box: Entity) {
+        let contents = contents(app, packing_box);
+        for (index, &item) in contents.items.iter().enumerate() {
+            let entity = app.world().entity(item);
+            let place = entity.get::<Transform>().unwrap();
+            let goal = packed_place(contents.kind.unwrap(), index);
+            let offset = place.translation.distance(goal.translation);
+            assert!(offset < 1e-4, "item {index} is {offset} m off");
+            assert!((place.scale - goal.scale).length() < 1e-4);
+            assert_eq!(entity.get::<ChildOf>().unwrap().parent(), packing_box);
+            assert_eq!(entity.get::<Packed>().unwrap().packing_box, packing_box);
+            assert!(!entity.contains::<Carried>());
+            assert!(!entity.contains::<RigidBody>());
+            assert!(!entity.contains::<SolverBodyIndex>());
+            assert!(!entity.contains::<Collider>());
+            assert!(!entity.contains::<ColliderOf>());
+        }
     }
 
     pub fn packed_count(app: &App) -> usize {

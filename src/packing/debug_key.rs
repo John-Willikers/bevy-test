@@ -114,6 +114,11 @@ mod tests {
             assert_eq!(count_of(&mut app, kind), 12);
             step(&mut app, SECOND);
         }
+        // Physics leaves them alone, also those that were created just now.
+        step(&mut app, 2 * SECOND);
+        for packing_box in boxes {
+            assert_in_place(&app, packing_box);
+        }
         assert!(basket(&app).items.is_empty());
         assert_eq!(packed_count(&app), 36);
         click(&mut app, KeyCode::F5);

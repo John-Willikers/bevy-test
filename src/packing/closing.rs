@@ -313,7 +313,7 @@ pub fn lid_state(app: &mut App, packing_box: Entity) -> Option<(f32, f32)> {
 mod tests {
     use super::*;
     use crate::{
-        packing::{motion::packed_place, restore_packing_box, test_support::*},
+        packing::{restore_packing_box, test_support::*},
         warehouse::PackingBoxAssets,
     };
 
@@ -456,13 +456,12 @@ mod tests {
         assert_eq!(lid_state(&mut app, taped), Some((0.0, 1.0)));
         assert!(contents(&app, taped).taped);
         assert_eq!(packed_count(&app), 29);
-        for (index, &item) in items.iter().enumerate() {
-            let place = *app.world().get::<Transform>(item).unwrap();
-            let goal = packed_place(ItemKind(3), index);
-            assert!(place.translation.distance(goal.translation) < 1e-4);
-            assert_eq!(app.world().get::<Packed>(item).unwrap().packing_box, taped);
-        }
+        // Physics leaves them alone.
         step(&mut app, 2 * SECOND);
+        assert_eq!(contents(&app, taped).items, items);
+        for packing_box in [partial, full, taped] {
+            assert_in_place(&app, packing_box);
+        }
         assert_eq!(taped_messages(&app), 0);
         assert_eq!(
             packed
