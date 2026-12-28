@@ -11,7 +11,7 @@ use bevy::{
 };
 
 use super::style::{self, INK, PEACH, SAND, SOFT_INK};
-use crate::core::GameState;
+use crate::core::{GameStart, GameState, SaveStatus};
 
 const SLIDER_WIDTH: f32 = 240.0;
 const THUMB_SIZE: f32 = 26.0;
@@ -29,24 +29,90 @@ impl Plugin for MenuPlugin {
     }
 }
 
-fn spawn_main_menu(mut commands: Commands) {
+#[derive(Component)]
+struct MainMenu;
+
+fn spawn_main_menu(mut commands: Commands, save: Res<SaveStatus>) {
+    let save = *save;
+    let subtitle = match save {
+        SaveStatus::None => "What a mess! Let's put it all back.",
+        SaveStatus::Ready => "Welcome back! Your boxes are where you left them.",
+        SaveStatus::Damaged => "Your saved game can't be opened. A copy of it is kept.",
+    };
+    commands
+        .spawn((
+            Name::new("Main Menu"),
+            MainMenu,
+            style::overlay(GameState::Menu),
+        ))
+        .with_children(|overlay| {
+            overlay.spawn(style::screen_panel()).with_children(|panel| {
+                panel.spawn(style::label("Warehouse Tidy-Up", 46.0, INK));
+                panel.spawn(style::label(subtitle, 18.0, SOFT_INK));
+                if save == SaveStatus::Ready {
+                    panel.spawn((
+                        Name::new("Continue"),
+                        style::button("Continue"),
+                        observe(continue_game),
+                    ));
+                }
+                let mut new_game = panel.spawn((Name::new("New Game"), style::button("New Game")));
+                if save == SaveStatus::Ready {
+                    new_game.observe(ask_before_new_game);
+                } else {
+                    new_game.observe(start_new_game);
+                }
+                panel.spawn((Name::new("Quit"), style::button("Quit"), observe(quit)));
+            });
+        });
+}
+
+/// Takes the place of the main menu, as a new game replaces the saved one.
+#[derive(Component)]
+struct Confirmation;
+
+fn ask_before_new_game(
+    _: On<Activate>,
+    mut commands: Commands,
+    mut menu: Single<&mut Visibility, With<MainMenu>>,
+) {
+    **menu = Visibility::Hidden;
     commands.spawn((
-        Name::new("Main Menu"),
+        Name::new("New Game Confirmation"),
+        Confirmation,
         style::overlay(GameState::Menu),
         children![(
             style::screen_panel(),
             children![
-                style::label("Warehouse Tidy-Up", 46.0, INK),
-                style::label("What a mess! Let's put it all back.", 18.0, SOFT_INK),
-                (
-                    Name::new("Play"),
-                    style::button("Play"),
-                    observe(start_game)
+                style::label("Start all over?", 40.0, INK),
+                style::label(
+                    "The new game takes the place of your saved one.",
+                    18.0,
+                    SOFT_INK
                 ),
-                (Name::new("Quit"), style::button("Quit"), observe(quit)),
+                (
+                    Name::new("Keep My Game"),
+                    style::button("Keep My Game"),
+                    observe(return_to_main_menu)
+                ),
+                (
+                    Name::new("Start Over"),
+                    style::button("Start Over"),
+                    observe(start_new_game)
+                ),
             ],
         )],
     ));
+}
+
+fn return_to_main_menu(
+    _: On<Activate>,
+    mut commands: Commands,
+    confirmation: Single<Entity, With<Confirmation>>,
+    mut menu: Single<&mut Visibility, With<MainMenu>>,
+) {
+    commands.entity(*confirmation).despawn();
+    **menu = Visibility::Inherited;
 }
 
 fn spawn_pause_menu(mut commands: Commands) {
@@ -69,7 +135,21 @@ fn spawn_pause_menu(mut commands: Commands) {
     ));
 }
 
-fn start_game(_: On<Activate>, mut next: ResMut<NextState<GameState>>) {
+fn start_new_game(
+    _: On<Activate>,
+    mut start: ResMut<GameStart>,
+    mut next: ResMut<NextState<GameState>>,
+) {
+    *start = GameStart::NewMess;
+    next.set(GameState::Loading);
+}
+
+fn continue_game(
+    _: On<Activate>,
+    mut start: ResMut<GameStart>,
+    mut next: ResMut<NextState<GameState>>,
+) {
+    *start = GameStart::SavedGame;
     next.set(GameState::Loading);
 }
 
@@ -240,13 +320,59 @@ mod tests {
         app.update();
     }
 
-    #[test]
-    fn play_starts_the_game() {
+    /// The main menu, as it is with this save.
+    fn main_menu(save: SaveStatus) -> App {
         let mut app = playing();
+        app.insert_resource(save);
         enter(&mut app, GameState::Menu);
-        click(&mut app, "Play");
+        app
+    }
+
+    fn start(app: &App) -> GameStart {
+        *app.world().resource::<GameStart>()
+    }
+
+    #[test]
+    fn a_new_game_starts_at_once_when_there_is_nothing_to_lose() {
+        for save in [SaveStatus::None, SaveStatus::Damaged] {
+            let mut app = main_menu(save);
+            assert!(named(&mut app, "Continue").is_none());
+            // As after a saved game that couldn't be loaded.
+            app.insert_resource(GameStart::SavedGame);
+            click(&mut app, "New Game");
+            assert_eq!(state(&app), GameState::Loading);
+            assert_eq!(start(&app), GameStart::NewMess);
+            assert!(named(&mut app, "Main Menu").is_none());
+        }
+    }
+
+    #[test]
+    fn continue_loads_the_saved_game() {
+        let mut app = main_menu(SaveStatus::Ready);
+        click(&mut app, "Continue");
         assert_eq!(state(&app), GameState::Loading);
-        assert!(named(&mut app, "Main Menu").is_none());
+        assert_eq!(start(&app), GameStart::SavedGame);
+    }
+
+    #[test]
+    fn a_new_game_asks_before_it_replaces_the_saved_one() {
+        let mut app = main_menu(SaveStatus::Ready);
+        let is_hidden = |app: &mut App| {
+            let menu = named(app, "Main Menu").unwrap();
+            *app.world().get::<Visibility>(menu).unwrap() == Visibility::Hidden
+        };
+        click(&mut app, "New Game");
+        assert!(is_hidden(&mut app));
+        click(&mut app, "Keep My Game");
+        assert!(!is_hidden(&mut app));
+        assert!(named(&mut app, "New Game Confirmation").is_none());
+        assert_eq!(state(&app), GameState::Menu);
+
+        click(&mut app, "New Game");
+        click(&mut app, "Start Over");
+        assert_eq!(state(&app), GameState::Loading);
+        assert_eq!(start(&app), GameStart::NewMess);
+        assert!(named(&mut app, "New Game Confirmation").is_none());
     }
 
     #[test]
