@@ -286,7 +286,7 @@ fn take_items_back(
 
 /// Counted afresh, so it is right however the boxes were changed.
 fn count_packed_items(boxes: Query<&PackingBox>, mut progress: ResMut<Progress>) {
-    let counts = rules::count_packed(&boxes);
+    let counts = rules::count_packed(boxes);
     for department in Department::ALL {
         let count = counts[department.index()];
         if progress.department(department).items_packed != count {

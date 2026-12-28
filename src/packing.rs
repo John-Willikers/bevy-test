@@ -4,6 +4,8 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 mod closing;
+#[cfg(debug_assertions)]
+mod debug_key;
 mod handling;
 mod motion;
 mod rules;
@@ -34,6 +36,8 @@ impl Plugin for PackingPlugin {
             closing::plugin,
         ))
         .add_observer(leave_physics);
+        #[cfg(debug_assertions)]
+        app.add_plugins(debug_key::plugin);
     }
 }
 
