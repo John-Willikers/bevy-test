@@ -1,7 +1,11 @@
 //! First-person movement and looking around.
 
 use avian3d::prelude::*;
-use bevy::prelude::*;
+use bevy::{
+    input::mouse::AccumulatedMouseMotion,
+    prelude::*,
+    window::{CursorGrabMode, CursorOptions, PrimaryWindow},
+};
 
 use crate::core::{GameState, PlayerCamera, WalkSpeed};
 
@@ -12,6 +16,12 @@ const EYE_HEIGHT: f32 = 1.6;
 const HEIGHT: f32 = 1.75;
 const RADIUS: f32 = 0.3;
 const FIELD_OF_VIEW: f32 = 65.0;
+
+/// Radians per pixel of mouse movement.
+const MOUSE_SENSITIVITY: f32 = 0.002;
+/// How far the player can look up and down. Short of straight up, where
+/// turning would spin the view.
+const MAX_PITCH: f32 = 85.0 * std::f32::consts::PI / 180.0;
 
 /// Metres per second, before [`WalkSpeed::multiplier`].
 const WALK_SPEED: f32 = 3.0;
@@ -24,6 +34,9 @@ const HOP_HEIGHT: f32 = 0.35;
 /// The player can stand on surfaces whose normal points up at least this much
 /// (about 45 degrees). Steeper ones are walls.
 const MIN_GROUND_NORMAL_Y: f32 = 0.7;
+/// The player still stands on the ground when it is this close, because a
+/// fixed step doesn't always end in touch with it.
+const GROUND_REACH: f32 = 0.02;
 
 pub struct PlayerPlugin;
 
@@ -32,7 +45,7 @@ impl Plugin for PlayerPlugin {
         app.add_systems(Startup, spawn_player)
             .add_systems(
                 RunFixedMainLoop,
-                request_hop
+                (look_around, request_hop)
                     .in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop)
                     .run_if(in_state(GameState::Playing)),
             )
@@ -41,7 +54,8 @@ impl Plugin for PlayerPlugin {
                 FixedUpdate,
                 move_player.run_if(in_state(GameState::Playing)),
             )
-            .add_systems(OnExit(GameState::Playing), stop_player);
+            .add_systems(OnExit(GameState::Playing), stop_player)
+            .add_systems(Update, (turn_camera, lock_cursor));
     }
 }
 
@@ -89,6 +103,43 @@ fn spawn_player(mut commands: Commands) {
             Transform::from_xyz(0.0, EYE_HEIGHT, 0.0),
         )],
     ));
+}
+
+/// Runs before the fixed steps, so movement already follows the new direction.
+fn look_around(mouse: Res<AccumulatedMouseMotion>, mut player: Single<&mut Player>) {
+    let turn = mouse.delta * MOUSE_SENSITIVITY;
+    if turn != Vec2::ZERO {
+        player.yaw = (player.yaw - turn.x).rem_euclid(std::f32::consts::TAU);
+        player.pitch = (player.pitch - turn.y).clamp(-MAX_PITCH, MAX_PITCH);
+    }
+}
+
+fn turn_camera(
+    player: Single<&Player, Changed<Player>>,
+    mut camera: Single<&mut Transform, With<PlayerCamera>>,
+) {
+    camera.rotation = Quat::from_euler(EulerRot::YXZ, player.yaw, player.pitch, 0.0);
+}
+
+/// Holds the cursor while playing and lets go of it in every other state.
+fn lock_cursor(
+    state: Res<State<GameState>>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    window: Single<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
+) {
+    let (window, mut cursor) = window.into_inner();
+    let lock = *state.get() == GameState::Playing && window.focused;
+    // The system or browser can end the lock without Bevy noticing, so a
+    // click in the window asks for it again.
+    let retry = lock && buttons.get_just_pressed().next().is_some();
+    if cursor.visible == lock || retry {
+        cursor.visible = !lock;
+        cursor.grab_mode = if lock {
+            CursorGrabMode::Locked
+        } else {
+            CursorGrabMode::None
+        };
+    }
 }
 
 /// Remembers the key press until the next fixed step, which may be a few
@@ -143,6 +194,7 @@ fn move_player(
     }
 
     let to_centre = Vec3::Y * HEIGHT / 2.0;
+    let config = MoveAndSlideConfig::default();
     let mut grounded = false;
     let moved = mover.move_and_slide(
         &shape.0,
@@ -150,7 +202,7 @@ fn move_player(
         Quat::IDENTITY,
         velocity,
         time.delta(),
-        &MoveAndSlideConfig::default(),
+        &config,
         &SpatialQueryFilter::DEFAULT,
         |hit| {
             grounded |= hit.normal.y >= MIN_GROUND_NORMAL_Y;
@@ -158,9 +210,23 @@ fn move_player(
         },
     );
 
+    grounded |= mover
+        .cast_move(
+            &shape.0,
+            moved.position,
+            Quat::IDENTITY,
+            Vec3::NEG_Y * GROUND_REACH,
+            config.skin_width,
+            &SpatialQueryFilter::DEFAULT,
+        )
+        .is_some_and(|hit| hit.normal1.y >= MIN_GROUND_NORMAL_Y);
+
     transform.translation = moved.position - to_centre;
     player.velocity = moved.projected_velocity;
-    player.grounded = grounded;
+    player.grounded = grounded && velocity.y <= 0.0;
+    if player.grounded {
+        player.velocity.y = 0.0;
+    }
 }
 
 #[cfg(test)]
@@ -186,6 +252,8 @@ mod tests {
         .init_asset::<Mesh>()
         .init_asset::<StandardMaterial>()
         .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<AccumulatedMouseMotion>()
         .add_plugins((
             PhysicsPlugins::default(),
             crate::core::CorePlugin,
@@ -267,6 +335,16 @@ mod tests {
     }
 
     #[test]
+    fn stays_grounded_while_running() {
+        let mut app = world_with_floor(FPS);
+        press(&mut app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
+        for _ in 0..200 {
+            app.update();
+            assert!(player(&mut app).1.grounded);
+        }
+    }
+
+    #[test]
     fn walking_diagonally_is_not_faster() {
         let mut app = world_with_floor(FPS);
         press(&mut app, &[KeyCode::KeyW, KeyCode::KeyD]);
@@ -298,6 +376,83 @@ mod tests {
         }
     }
 
+    fn move_mouse(app: &mut App, delta: Vec2) {
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseMotion>()
+            .delta = delta;
+        app.update();
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseMotion>()
+            .delta = Vec2::ZERO;
+    }
+
+    fn view_direction(app: &mut App) -> Vec3 {
+        let mut query = app
+            .world_mut()
+            .query_filtered::<&Transform, With<PlayerCamera>>();
+        *query.single(app.world()).unwrap().forward()
+    }
+
+    #[test]
+    fn walks_where_the_mouse_points() {
+        let mut app = world_with_floor(FPS);
+        // A quarter turn to the right.
+        move_mouse(
+            &mut app,
+            Vec2::X * std::f32::consts::FRAC_PI_2 / MOUSE_SENSITIVITY,
+        );
+        assert!(view_direction(&mut app).distance(Vec3::X) < 1e-3);
+        press(&mut app, &[KeyCode::KeyW]);
+        run(&mut app, 0.5, FPS);
+        let velocity = player(&mut app).1.velocity;
+        assert!(velocity.distance(Vec3::X * WALK_SPEED) < 0.01, "{velocity}");
+    }
+
+    #[test]
+    fn looking_up_and_down_stops_before_vertical() {
+        let mut app = world_with_floor(FPS);
+        move_mouse(&mut app, Vec2::NEG_Y * 1e5);
+        let up = view_direction(&mut app);
+        assert!((0.99..0.9999).contains(&up.y) && up.z < 0.0, "{up}");
+        move_mouse(&mut app, Vec2::Y * 1e5);
+        let down = view_direction(&mut app);
+        assert!((-0.9999..-0.99).contains(&down.y) && down.z < 0.0);
+    }
+
+    #[test]
+    fn the_cursor_is_locked_only_while_playing() {
+        let mut app = world_with_floor(FPS);
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        for (state, locked) in [
+            (GameState::Playing, true),
+            (GameState::Menu, false),
+            (GameState::Playing, true),
+            (GameState::Shopping, false),
+            (GameState::Playing, true),
+            (GameState::Paused, false),
+            (GameState::Won, false),
+        ] {
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(state);
+            app.update();
+            let cursor = app.world().get::<CursorOptions>(window).unwrap();
+            assert_eq!(cursor.visible, !locked, "{state:?}");
+            assert_eq!(cursor.grab_mode == CursorGrabMode::Locked, locked);
+        }
+
+        // Switching to another window lets go too.
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
+        app.update();
+        assert!(app.world().get::<CursorOptions>(window).unwrap().visible);
+    }
+
     #[test]
     fn only_moves_while_playing() {
         let mut app = world_with_floor(FPS);
@@ -309,6 +464,9 @@ mod tests {
         run(&mut app, 0.1, FPS);
         let from = player(&mut app).0;
         run(&mut app, 0.5, FPS);
-        assert_eq!(player(&mut app).0, from);
+        move_mouse(&mut app, Vec2::splat(100.0));
+        let (position, player) = player(&mut app);
+        assert_eq!(position, from);
+        assert_eq!((player.yaw, player.pitch), (0.0, 0.0));
     }
 }
