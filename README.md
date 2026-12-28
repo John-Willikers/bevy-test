@@ -56,3 +56,6 @@ Areas only talk to each other through the types and messages in `src/core.rs`.
 - `src/ui.rs`: the menus and the in-game display; `src/ui/style.rs` has the
   shared panels, labels and buttons
 - `src/test_scene.rs`: the temporary scene
+- `src/audio.rs`: sounds, music and celebration effects, all made in code; in
+  debug builds the number row sends the messages that set them off
+  (`src/audio/debug_keys.rs`)

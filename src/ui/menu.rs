@@ -25,13 +25,7 @@ impl Plugin for MenuPlugin {
             .add_systems(OnEnter(GameState::Paused), (spawn_pause_menu, stop_time))
             .add_systems(OnExit(GameState::Paused), resume_time)
             .add_systems(Update, toggle_pause)
-            .add_systems(
-                PostUpdate,
-                (
-                    show_volume.before(UiSystems::Prepare),
-                    apply_volume.run_if(resource_changed::<GlobalVolume>),
-                ),
-            );
+            .add_systems(PostUpdate, show_volume.before(UiSystems::Prepare));
     }
 }
 
@@ -220,21 +214,6 @@ fn show_volume(
     }
     for mut text in &mut text {
         text.set_if_neq(Text(format!("{:.0}%", value * 100.0)));
-    }
-}
-
-/// Bevy applies the global volume only when a sound starts, so sounds that
-/// already play, such as music, need this.
-fn apply_volume(
-    volume: Res<GlobalVolume>,
-    mut sinks: Query<(&PlaybackSettings, &mut AudioSink)>,
-    mut spatial_sinks: Query<(&PlaybackSettings, &mut SpatialAudioSink)>,
-) {
-    for (settings, mut sink) in &mut sinks {
-        sink.set_volume(settings.volume * volume.volume);
-    }
-    for (settings, mut sink) in &mut spatial_sinks {
-        sink.set_volume(settings.volume * volume.volume);
     }
 }
 
