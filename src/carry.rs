@@ -4,12 +4,18 @@ mod basket_view;
 mod targeting;
 
 use avian3d::{dynamics::solver::islands::WakeBody, prelude::*};
-use bevy::prelude::*;
+use bevy::{
+    input::mouse::{AccumulatedMouseScroll, MouseScrollUnit},
+    prelude::*,
+};
 
 use crate::core::*;
 
 /// Seconds between two items while the button is held.
 const COLLECT_INTERVAL: f32 = 0.12;
+
+/// How far a touchpad scrolls to select the next item.
+const PIXELS_PER_STEP: f32 = 100.0;
 
 pub struct CarryPlugin;
 
@@ -18,7 +24,8 @@ impl Plugin for CarryPlugin {
         app.add_plugins((targeting::TargetingPlugin, basket_view::BasketViewPlugin))
             .add_systems(
                 Update,
-                collect_items
+                (select_item, collect_items)
+                    .chain()
                     .after(UpdateLookTarget)
                     .run_if(in_state(GameState::Playing)),
             )
@@ -71,6 +78,27 @@ fn collect_items(
             item: entity,
             kind: item.kind,
         });
+    }
+}
+
+/// Scrolling down selects the next item.
+fn select_item(
+    scroll: Res<AccumulatedMouseScroll>,
+    mut basket: ResMut<Basket>,
+    // Touchpads scroll by less than a step at a time.
+    mut remainder: Local<f32>,
+) {
+    if scroll.delta.y == 0.0 {
+        return;
+    }
+    *remainder -= match scroll.unit {
+        MouseScrollUnit::Line => scroll.delta.y,
+        MouseScrollUnit::Pixel => scroll.delta.y / PIXELS_PER_STEP,
+    };
+    let steps = remainder.trunc();
+    *remainder -= steps;
+    if steps != 0.0 {
+        basket.select_by(steps as i32);
     }
 }
 

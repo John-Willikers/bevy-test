@@ -3,20 +3,26 @@
 //! The view hangs close in front of the camera, so it doesn't reach into walls
 //! and shelves. Sizes in it are in units of half the height of the screen.
 
-use bevy::{light::NotShadowCaster, prelude::*};
+use bevy::{camera::visibility::NoFrustumCulling, light::NotShadowCaster, prelude::*};
 
-use crate::core::*;
+use crate::{
+    core::*,
+    models::{Part, PartShape, build_mesh},
+};
 
 /// Metres from the camera.
 const DISTANCE: f32 = 0.4;
-/// How far below the middle of the screen, in view units.
-const DROP: f32 = 0.86;
+/// How far the basket's front is below the middle of the screen, in view units.
+const DROP: f32 = 0.97;
 /// How far the basket leans towards the player.
 const TILT: f32 = 0.45;
 /// The width the items may take up, in view units.
 const WIDTH: f32 = 1.7;
 /// The widest an item's place gets.
 const MAX_CELL: f32 = 0.24;
+/// How far the selected item is lifted, relative to its place.
+const SELECTED_LIFT: f32 = 0.6;
+const SELECTED_SCALE: f32 = 1.2;
 /// Seconds an item takes to reach the basket.
 const FLIGHT_TIME: f32 = 0.35;
 /// How high the flight curves above a straight line, in metres.
@@ -28,7 +34,13 @@ pub struct BasketViewPlugin;
 
 impl Plugin for BasketViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostUpdate, move_view.before(TransformSystems::Propagate))
+        app.add_systems(Startup, spawn_basket)
+            .add_systems(
+                PostUpdate,
+                (fit_basket_to_capacity, move_view)
+                    .chain()
+                    .before(TransformSystems::Propagate),
+            )
             .add_observer(enter_view)
             .add_observer(leave_view);
     }
@@ -77,6 +89,10 @@ struct Layout {
 }
 
 impl Layout {
+    fn of(basket: &Basket) -> Self {
+        Self::new(basket.capacity.max(basket.items.len()))
+    }
+
     fn new(capacity: usize) -> Self {
         let rows = if capacity <= 12 { 2 } else { 3 };
         let columns = capacity.div_ceil(rows).max(1);
@@ -87,19 +103,143 @@ impl Layout {
         }
     }
 
+    /// The middle of the basket's floor. The front is always at 0, so a deeper
+    /// basket reaches further away instead of off the screen.
+    fn middle(&self) -> Vec3 {
+        Vec3::NEG_Z * (self.rows as f32 * self.cell / 2.0)
+    }
+
     /// The middle of the bottom of a place.
     fn position(&self, index: usize) -> Vec3 {
         let column = (index % self.columns) as f32 - (self.columns - 1) as f32 / 2.0;
         let row = (index / self.columns) as f32 - (self.rows - 1) as f32 / 2.0;
-        Vec3::new(column, 0.0, -row) * self.cell
+        Vec3::new(column, 0.0, -row) * self.cell + self.middle()
     }
 
-    /// The item stands in its place, sized to fill it.
-    fn place(&self, index: usize, item: ItemKind) -> Transform {
+    /// The item stands in its place, sized to fill it. The selected one is
+    /// lifted out a little.
+    fn place(&self, index: usize, item: ItemKind, selected: bool) -> Transform {
         let size = item.def().size;
         let scale = (0.86 / size.x.max(size.z)).min(1.15 / size.y) * self.cell;
-        Transform::from_translation(self.position(index) + Vec3::Y * size.y * scale / 2.0)
-            .with_scale(Vec3::splat(scale))
+        let mut place = self.position(index) + Vec3::Y * size.y * scale / 2.0;
+        if selected {
+            place += Vec3::new(0.0, SELECTED_LIFT, SELECTED_LIFT / 2.0) * self.cell;
+        }
+        Transform::from_translation(place).with_scale(Vec3::splat(if selected {
+            scale * SELECTED_SCALE
+        } else {
+            scale
+        }))
+    }
+
+    /// A woven basket around the places, with its floor at height 0.
+    fn basket_mesh(&self) -> Mesh {
+        const RAILS: usize = 3;
+        let wicker = Color::srgb(0.80, 0.60, 0.38);
+        let dark_wicker = Color::srgb(0.66, 0.46, 0.28);
+        let rim = Color::srgb(0.95, 0.66, 0.55);
+
+        let thickness = 0.022;
+        let width = self.columns as f32 * self.cell + 0.06;
+        let depth = self.rows as f32 * self.cell + 0.06;
+        let height = 0.5 * self.cell;
+        let bar = |size: Vec3, color, x, y, z| {
+            let radius = 0.4 * size.min_element();
+            Part::new(PartShape::RoundedCuboid { radius }, size, color).at(x, y, z)
+        };
+
+        let mut parts = vec![bar(
+            Vec3::new(width, thickness, depth),
+            dark_wicker,
+            0.0,
+            -thickness / 2.0,
+            0.0,
+        )];
+        for side in [-0.5, 0.5] {
+            // Rails around, with a thick coloured one at the top.
+            for rail in 0..=RAILS {
+                let top = rail == RAILS;
+                let thickness = if top { 1.6 * thickness } else { thickness };
+                let rail_height = if top {
+                    thickness
+                } else {
+                    0.75 * height / RAILS as f32
+                };
+                let color = if top { rim } else { wicker };
+                let y = height * (rail as f32 + 0.5) / RAILS as f32;
+                parts.push(bar(
+                    Vec3::new(width + thickness, rail_height, thickness),
+                    color,
+                    0.0,
+                    y,
+                    side * depth,
+                ));
+                parts.push(bar(
+                    Vec3::new(thickness, rail_height, depth + thickness),
+                    color,
+                    side * width,
+                    y,
+                    0.0,
+                ));
+            }
+            // Posts, one between each two places.
+            let post = Vec3::new(1.4 * thickness, height, 1.4 * thickness);
+            for column in 0..=self.columns {
+                let x = (column as f32 / self.columns as f32 - 0.5) * width;
+                parts.push(bar(post, dark_wicker, x, height / 2.0, side * depth));
+            }
+            for row in 1..self.rows {
+                let z = (row as f32 / self.rows as f32 - 0.5) * depth;
+                parts.push(bar(post, dark_wicker, side * width, height / 2.0, z));
+            }
+            // A handle on the short side.
+            parts.push(
+                Part::new(
+                    PartShape::Torus,
+                    Vec3::new(0.5 * depth, 0.04, 0.4 * depth),
+                    rim,
+                )
+                .at(side * (width + 0.02), height, 0.0)
+                .rotated(
+                    Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)
+                        * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+                ),
+            );
+        }
+        build_mesh(&parts).translated_by(self.middle())
+    }
+}
+
+/// The basket itself, without the items.
+#[derive(Component)]
+struct BasketModel;
+
+fn spawn_basket(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
+    commands.spawn((
+        Name::new("Basket"),
+        BasketModel,
+        Mesh3d::default(),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            perceptual_roughness: 0.9,
+            ..default()
+        })),
+        Transform::default(),
+        Visibility::default(),
+        NotShadowCaster,
+        NoFrustumCulling,
+    ));
+}
+
+fn fit_basket_to_capacity(
+    basket: Res<Basket>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut model: Single<&mut Mesh3d, With<BasketModel>>,
+    mut shown: Local<Option<Layout>>,
+) {
+    let layout = Layout::of(&basket);
+    if *shown != Some(layout) {
+        *shown = Some(layout);
+        model.0 = meshes.add(layout.basket_mesh());
     }
 }
 
@@ -125,6 +265,7 @@ fn move_view(
     mut transforms: ParamSet<(
         TransformHelper,
         Query<(&Item, &mut Held, &mut Transform), With<Carried>>,
+        Single<&mut Transform, With<BasketModel>>,
     )>,
 ) {
     let (camera, projection) = *camera;
@@ -133,15 +274,16 @@ fn move_view(
         return;
     };
     let view = view_transform(&eye, projection);
-    let layout = Layout::new(basket.capacity.max(basket.items.len()));
+    let layout = Layout::of(&basket);
     let settle = 1.0 - (-SETTLE_RATE * time.delta_secs()).exp();
 
+    **transforms.p2() = view;
     let mut held = transforms.p1();
     for (index, &entity) in basket.items.iter().enumerate() {
         let Ok((item, mut held, mut transform)) = held.get_mut(entity) else {
             continue;
         };
-        let goal = layout.place(index, item.kind);
+        let goal = layout.place(index, item.kind, index == basket.selected);
         let place = match held.place {
             Some(place) => mix(&place, &goal, settle),
             None => goal,

@@ -241,6 +241,14 @@ impl Basket {
         self.items.get(self.selected).copied()
     }
 
+    /// Moves the selection by a number of items, around the ends.
+    pub fn select_by(&mut self, steps: i32) {
+        if !self.items.is_empty() {
+            let selected = self.selected as i32 + steps;
+            self.selected = selected.rem_euclid(self.items.len() as i32) as usize;
+        }
+    }
+
     /// Adds the item if there is room, and tells whether it did. The selected
     /// item stays selected. The caller also gives the item [`Carried`].
     #[must_use]
