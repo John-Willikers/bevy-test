@@ -5,6 +5,7 @@
 
 mod layout;
 mod lettering;
+mod packing_box;
 mod props;
 mod room;
 mod shop_counter;
@@ -14,11 +15,20 @@ use bevy::prelude::*;
 
 use crate::core::PackingStation;
 
+// For the packing and shelving areas.
+#[allow(unused_imports)]
+pub use layout::BOX_SIZE;
+#[allow(unused_imports)]
+pub use packing_box::{
+    COMPARTMENT_SIZE, PackingBoxAssets, compartment_position, spawn_packing_box,
+};
+
 pub struct WarehousePlugin;
 
 impl Plugin for WarehousePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<props::PropMaterials>()
+            .init_resource::<PackingBoxAssets>()
             .add_systems(
                 Startup,
                 (
