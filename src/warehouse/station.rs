@@ -1,11 +1,12 @@
 //! The packing station, which grows with the number of open slots, and the
 //! pallet for finished boxes.
 
+use avian3d::prelude::*;
 use bevy::prelude::*;
 
 use super::{layout::*, packing_box::place_target, props::*};
 use crate::{
-    core::{MAX_OPEN_SLOTS, PackingStation, PalletSpot, StationSlot},
+    core::{GameState, MAX_OPEN_SLOTS, PackingStation, PalletSpot, PlayerCamera, StationSlot},
     models::{Part, PartShape},
 };
 
@@ -13,11 +14,34 @@ const TOP: f32 = 0.06;
 const PALLET_HEIGHT: f32 = 0.15;
 
 /// The piece of the table below one [`StationSlot`]. There is one for each
-/// open slot.
+/// open slot. It is solid and in its place from the start; only the
+/// [`SectionModel`] below it moves.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct StationSection {
     pub index: u8,
 }
+
+/// What is seen of a [`StationSection`].
+#[derive(Component)]
+pub struct SectionModel {
+    index: u8,
+}
+
+/// The section was bought just now. It stays out of sight until the player
+/// looks its way, because the shop counter faces away from the station. Then
+/// it slides out from below the table and bounces up into place.
+#[derive(Component, Default)]
+pub struct SlidingOut {
+    /// Seconds since it started; 0 while it waits.
+    age: f32,
+}
+
+const SLIDE_TIME: f32 = 0.45;
+/// The section starts to rise a little before it is all the way out.
+const RISE_START: f32 = 0.35;
+const RISE_TIME: f32 = 0.55;
+/// The player looks at a section within about 40 degrees of it.
+const IN_VIEW: f32 = 0.77;
 
 /// The slots all exist from the start, whether the table is there or not.
 pub fn spawn_station(mut props: Props) {
@@ -46,9 +70,11 @@ pub fn spawn_station(mut props: Props) {
     props.spawn("Station Outline", &outline, on_floor(STATION));
 }
 
-/// Adds and removes sections so there is one for each open slot.
+/// Adds and removes sections so there is one for each open slot. Those bought
+/// in the shop slide out; those from a loaded save are simply there.
 pub fn resize_station(
     station: Res<PackingStation>,
+    state: Res<State<GameState>>,
     sections: Query<(Entity, &StationSection)>,
     mut props: Props,
 ) {
@@ -60,12 +86,72 @@ pub fn resize_station(
     }
     for index in 0..open_slots {
         if !sections.iter().any(|(_, section)| section.index == index) {
-            spawn_section(&mut props, index);
+            let model = spawn_section(&mut props, index);
+            if *state.get() == GameState::Shopping {
+                props
+                    .commands
+                    .entity(model)
+                    .insert((SlidingOut::default(), Visibility::Hidden));
+            }
         }
     }
 }
 
-fn spawn_section(props: &mut Props, index: u8) {
+/// Moves the new sections one after the other, as each comes out from below
+/// the one before it.
+pub fn slide_out(
+    mut commands: Commands,
+    time: Res<Time>,
+    camera: Query<&GlobalTransform, With<PlayerCamera>>,
+    mut models: Query<(
+        Entity,
+        &SectionModel,
+        &mut SlidingOut,
+        &mut Transform,
+        &mut Visibility,
+    )>,
+) {
+    let Some((entity, model, mut sliding, mut transform, mut visibility)) =
+        models.iter_mut().min_by_key(|(_, model, ..)| model.index)
+    else {
+        return;
+    };
+    if sliding.age == 0.0 {
+        let place = station_slot(model.index).translation;
+        let seen = camera.iter().any(|camera| {
+            let direction = (place - camera.translation()).normalize_or_zero();
+            camera.forward().dot(direction) > IN_VIEW
+        });
+        if !seen {
+            return;
+        }
+        *visibility = Visibility::Inherited;
+    }
+    sliding.age += time.delta_secs();
+    transform.translation = slide_offset(model.index, sliding.age);
+    if sliding.age >= RISE_START + RISE_TIME {
+        commands.entity(entity).remove::<SlidingOut>();
+    }
+}
+
+/// How far a section is from its place. It is never above it, where a box
+/// may stand already.
+fn slide_offset(index: u8, age: f32) -> Vec3 {
+    // Just enough to pass below the top of the table beside it.
+    const BELOW: f32 = TOP + 0.01;
+    let from = if index == SLOTS_PER_TIER {
+        // The first of the back tier comes from below the lower front tier.
+        Vec3::new(0.0, FRONT_TIER - BACK_TIER - BELOW, STATION_SECTION.y)
+    } else {
+        Vec3::new(-STATION_SECTION.x, -BELOW, 0.0)
+    };
+    let slid = EaseFunction::CubicOut.sample_clamped(age / SLIDE_TIME);
+    let risen = EaseFunction::BounceOut.sample_clamped((age - RISE_START) / RISE_TIME);
+    from * Vec3::new(1.0 - slid, 1.0 - risen, 1.0 - slid)
+}
+
+/// Returns the entity of the [`SectionModel`].
+fn spawn_section(props: &mut Props, index: u8) -> Entity {
     let slot = station_slot(index);
     let height = slot.translation.y;
     let (width, depth) = (STATION_SECTION.x, STATION_SECTION.y);
@@ -84,13 +170,21 @@ fn spawn_section(props: &mut Props, index: u8) {
         ),
     ];
     parts.extend(legs(width, depth, height - TOP));
-    props
-        .spawn_solid(
-            "Station Section",
-            &parts,
+    let section = props
+        .commands
+        .spawn((
+            Name::new("Station Section"),
+            StationSection { index },
+            RigidBody::Static,
+            solid(&parts),
             slot.with_translation(slot.translation.with_y(0.0)),
-        )
-        .insert(StationSection { index });
+            Visibility::default(),
+        ))
+        .id();
+    props
+        .spawn("Station Section Model", &parts, Transform::IDENTITY)
+        .insert((SectionModel { index }, ChildOf(section)))
+        .id()
 }
 
 fn legs(width: f32, depth: f32, height: f32) -> impl Iterator<Item = Part> {
