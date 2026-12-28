@@ -115,10 +115,10 @@ impl Part {
         let (mesh, scale) = match self.shape {
             PartShape::Cuboid => (Cuboid::new(x, y, z).into(), Vec3::ONE),
             PartShape::RoundedCuboid { radius } => (rounded_cuboid(self.size, radius), Vec3::ONE),
-            PartShape::Sphere => (
-                Sphere::new(0.5).mesh().uv(segments, segments / 2 + 2),
-                self.size,
-            ),
+            PartShape::Sphere => {
+                let stacks = if segments == 12 { 6 } else { segments / 2 + 2 };
+                (Sphere::new(0.5).mesh().uv(segments, stacks), self.size)
+            }
             PartShape::Cylinder => (
                 Cylinder::new(radius, y).mesh().resolution(segments).build(),
                 squash,
@@ -299,7 +299,6 @@ fn placeholder(kind: ItemKind) -> Vec<Part> {
         ColliderShape::Cuboid => PartShape::Cuboid,
         ColliderShape::Sphere => PartShape::Sphere,
         ColliderShape::Cylinder | ColliderShape::Taper => PartShape::Cylinder,
-        ColliderShape::Cone => PartShape::Cone,
         ColliderShape::Capsule => PartShape::Capsule,
     };
     vec![Part::new(shape, def.size, def.department.color())]

@@ -16,7 +16,6 @@ pub enum ColliderShape {
     Cuboid,
     Sphere,
     Cylinder,
-    Cone,
     /// Narrower at the bottom: 0.4 times the width at the top.
     Taper,
     /// Needs a height of at least the width.
@@ -40,14 +39,13 @@ impl ItemDef {
             ColliderShape::Cuboid => Collider::cuboid(x, y, z),
             ColliderShape::Sphere => Collider::sphere(radius),
             ColliderShape::Cylinder => faceted(radius, radius, y),
-            ColliderShape::Cone => faceted(radius, 0.0, y),
             ColliderShape::Taper => faceted(radius * 0.4, radius, y),
             ColliderShape::Capsule => Collider::capsule(radius, y - x),
         }
     }
 }
 
-/// A cylinder or cone with flat sides. A truly round one never comes to rest
+/// A cylinder, straight or tapered, with flat sides. A truly round one never comes to rest
 /// on its side: the physics engine keeps it creeping across the floor.
 fn faceted(bottom_radius: f32, top_radius: f32, height: f32) -> Collider {
     const SIDES: usize = 12;

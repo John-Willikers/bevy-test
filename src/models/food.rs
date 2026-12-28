@@ -20,7 +20,6 @@ const GREEN: u32 = 0x6cc561;
 const DARK_GREEN: u32 = 0x3d8f4b;
 const LIME: u32 = 0xbfe38a;
 const BLUE: u32 = 0x58a6ee;
-
 const PALE_BLUE: u32 = 0xbfe6fb;
 const PURPLE: u32 = 0x8a5cc2;
 const CRUST: u32 = 0xe3a254;
@@ -268,7 +267,6 @@ fn eggplant() -> Vec<Part> {
         round(Dome, 0.094, 0.040, GREEN).at(0.0, 0.082, 0.0),
         round(Cylinder, 0.024, 0.034, DARK_GREEN).at(0.0, 0.108, 0.0),
     ];
-
     parts.extend(face(-0.045, 0.0525, 0.055, 1.0));
     parts
 }
