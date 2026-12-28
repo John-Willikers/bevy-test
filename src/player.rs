@@ -2,6 +2,7 @@
 
 use avian3d::prelude::*;
 use bevy::{
+    ecs::system::SystemParam,
     input::mouse::AccumulatedMouseMotion,
     prelude::*,
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
@@ -38,6 +39,12 @@ const MIN_GROUND_NORMAL_Y: f32 = 0.7;
 /// fixed step doesn't always end in touch with it.
 const GROUND_REACH: f32 = 0.02;
 
+/// Loose items closer to the player's axis than this are pushed aside.
+const PUSH_RADIUS: f32 = 0.4;
+/// The fastest a loose item is pushed, in m/s. A faster player walks over
+/// the items that don't get away in time.
+const MAX_PUSH_SPEED: f32 = 2.0;
+
 pub struct PlayerPlugin;
 
 impl Plugin for PlayerPlugin {
@@ -52,7 +59,9 @@ impl Plugin for PlayerPlugin {
             // The fixed timestep makes movement the same at every frame rate.
             .add_systems(
                 FixedUpdate,
-                move_player.run_if(in_state(GameState::Playing)),
+                (move_player, push_loose_items)
+                    .chain()
+                    .run_if(in_state(GameState::Playing)),
             )
             .add_systems(OnExit(GameState::Playing), stop_player)
             .add_systems(Update, (turn_camera, lock_cursor));
@@ -64,6 +73,9 @@ impl Plugin for PlayerPlugin {
 ///
 /// It deliberately has no `Collider` of its own, so rays cast from the camera
 /// can't hit it: [`move_player`] sweeps a [`BodyShape`] through the world.
+/// Walls and other fixed things stop it. Loose things never do;
+/// [`push_loose_items`] moves them out of the way instead, because real
+/// contacts would block the player or squeeze small items until they shoot off.
 #[derive(Component, Debug, Default, Clone, Reflect)]
 #[reflect(Component)]
 #[require(BodyShape, Transform, Visibility, TranslationInterpolation)]
@@ -178,6 +190,7 @@ fn move_player(
     keys: Res<ButtonInput<KeyCode>>,
     walk_speed: Res<WalkSpeed>,
     mover: MoveAndSlide,
+    loose: LooseBodies,
     player: Single<(&mut Player, &mut Transform, &BodyShape)>,
 ) {
     let (mut player, mut transform, shape) = player.into_inner();
@@ -194,18 +207,35 @@ fn move_player(
     }
 
     let to_centre = Vec3::Y * HEIGHT / 2.0;
+    let start = transform.translation + to_centre;
     let config = MoveAndSlideConfig::default();
+    let solid = SpatialQueryFilter::from_excluded_entities(loose.near(
+        &mover.spatial_query,
+        &shape.0,
+        start,
+    ));
     let mut grounded = false;
     let moved = mover.move_and_slide(
         &shape.0,
-        transform.translation + to_centre,
+        start,
         Quat::IDENTITY,
         velocity,
         time.delta(),
         &config,
-        &SpatialQueryFilter::DEFAULT,
+        &solid,
         |hit| {
-            grounded |= hit.normal.y >= MIN_GROUND_NORMAL_Y;
+            if hit.normal.y >= MIN_GROUND_NORMAL_Y {
+                grounded = true;
+            } else if hit.normal.y > 0.0 && velocity.y <= 0.0 {
+                // The round end of the capsule would slide up the edge of a
+                // low obstacle. Unless hopping, treat it as a wall.
+                let slide = hit.velocity.reject_from(**hit.normal);
+                if slide.y > 0.0
+                    && let Ok(wall) = Dir3::new(hit.normal.with_y(0.0))
+                {
+                    *hit.normal = wall;
+                }
+            }
             MoveAndSlideHitResponse::Accept
         },
     );
@@ -217,7 +247,7 @@ fn move_player(
             Quat::IDENTITY,
             Vec3::NEG_Y * GROUND_REACH,
             config.skin_width,
-            &SpatialQueryFilter::DEFAULT,
+            &solid,
         )
         .is_some_and(|hit| hit.normal1.y >= MIN_GROUND_NORMAL_Y);
 
@@ -226,7 +256,83 @@ fn move_player(
     player.grounded = grounded && velocity.y <= 0.0;
     if player.grounded {
         player.velocity.y = 0.0;
+        // Rounding in the slide leaves a trace of speed that would keep
+        // nudging items awake.
+        if player.velocity.length() < 0.01 {
+            player.velocity = Vec3::ZERO;
+        }
     }
+}
+
+/// Finds the colliders of dynamic bodies.
+#[derive(SystemParam)]
+struct LooseBodies<'w, 's> {
+    colliders: Query<'w, 's, &'static ColliderOf>,
+    bodies: Query<'w, 's, &'static RigidBody>,
+}
+
+impl LooseBodies<'_, '_> {
+    /// Those within reach of one fixed step from `position`.
+    fn near(&self, space: &SpatialQuery, shape: &Collider, position: Vec3) -> Vec<Entity> {
+        const MARGIN: f32 = 0.5;
+        let mut found =
+            space.aabb_intersections_with_aabb(shape.aabb(position, Quat::IDENTITY, MARGIN));
+        found.retain(|collider| self.body(*collider).is_some());
+        found
+    }
+
+    /// The dynamic body the collider belongs to.
+    fn body(&self, collider: Entity) -> Option<Entity> {
+        let body = self.colliders.get(collider).ok()?.body;
+        self.bodies.get(body).ok()?.is_dynamic().then_some(body)
+    }
+}
+
+/// Gives loose bodies in the player's way a limited speed out of it. Standing
+/// still pushes nothing, so items around the player can come to rest.
+fn push_loose_items(
+    player: Single<(&Player, &Transform)>,
+    space: SpatialQuery,
+    loose: LooseBodies,
+    mut bodies: Query<(&Position, &mut LinearVelocity)>,
+) {
+    let (player, transform) = *player;
+    let Ok((ahead, speed)) = Dir3::new_and_length(player.velocity.with_y(0.0)) else {
+        return;
+    };
+    let speed = speed.min(MAX_PUSH_SPEED);
+
+    let reach = Collider::cylinder(PUSH_RADIUS, HEIGHT);
+    let centre = transform.translation + Vec3::Y * HEIGHT / 2.0;
+    let touched =
+        space.shape_intersections(&reach, centre, Quat::IDENTITY, &SpatialQueryFilter::DEFAULT);
+    for body in touched.into_iter().filter_map(|hit| loose.body(hit)) {
+        let Ok((position, mut velocity)) = bodies.get_mut(body) else {
+            continue;
+        };
+        let offset = (position.0 - transform.translation).with_y(0.0);
+        if offset.dot(*ahead) < 0.0 {
+            // Already behind the player.
+            continue;
+        }
+        let direction = push_direction(offset, *ahead);
+        let missing = speed - velocity.dot(direction);
+        if missing > 0.0 {
+            velocity.0 += direction * missing;
+        }
+    }
+}
+
+/// Outwards and to the side, so that things ahead make way instead of being
+/// shoved along in front of the player.
+fn push_direction(offset: Vec3, ahead: Vec3) -> Vec3 {
+    let right = ahead.cross(Vec3::Y);
+    let side = if offset.dot(right) >= 0.0 {
+        right
+    } else {
+        -right
+    };
+    (offset.normalize_or_zero() + side).normalize()
 }
 
 #[cfg(test)]
@@ -236,6 +342,10 @@ mod tests {
     use bevy::time::TimeUpdateStrategy;
 
     use super::*;
+    use crate::{
+        core::{Item, ItemKind},
+        models::{ItemAssets, ModelsPlugin, spawn_item},
+    };
 
     const FPS: f64 = 64.0;
 
@@ -257,6 +367,7 @@ mod tests {
         .add_plugins((
             PhysicsPlugins::default(),
             crate::core::CorePlugin,
+            ModelsPlugin,
             PlayerPlugin,
         ))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
@@ -451,6 +562,202 @@ mod tests {
         app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
         app.update();
         assert!(app.world().get::<CursorOptions>(window).unwrap().visible);
+    }
+
+    fn face(app: &mut App, yaw: f32) {
+        let mut query = app.world_mut().query::<&mut Player>();
+        query.single_mut(app.world_mut()).unwrap().yaw = yaw;
+    }
+
+    fn run_at_top_speed(app: &mut App) {
+        app.world_mut().resource_mut::<WalkSpeed>().multiplier = 1.45;
+        press(app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
+    }
+
+    #[test]
+    fn walls_stop_the_fastest_player_from_every_side() {
+        let mut app = world_with_floor(FPS);
+        // A closed room with thin walls, and a post in it.
+        for side in [-1.0, 1.0] {
+            let along_x = Vec3::new(8.05, 3.0, 0.05);
+            spawn_block(&mut app, Vec3::new(0.0, 1.5, 5.0 + 4.0 * side), along_x);
+            let along_z = Vec3::new(0.05, 3.0, 8.05);
+            spawn_block(&mut app, Vec3::new(4.0 * side, 1.5, 5.0), along_z);
+        }
+        spawn_block(&mut app, Vec3::new(1.0, 1.0, 4.0), Vec3::new(0.1, 2.0, 0.1));
+        app.update();
+        run_at_top_speed(&mut app);
+        for step in 0..40 {
+            face(&mut app, step as f32 * 2.4);
+            for _ in 0..50 {
+                app.update();
+                let at = player(&mut app).0 - START;
+                assert!(
+                    at.x.abs().max(at.z.abs()) < 4.0 - RADIUS && at.y.abs() < 0.05,
+                    "escaped to {at}"
+                );
+                assert!(
+                    at.xz().distance(Vec2::new(1.0, -1.0)) > RADIUS,
+                    "inside the post at {at}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn slides_along_a_wall() {
+        let mut app = world_with_floor(FPS);
+        spawn_block(
+            &mut app,
+            Vec3::new(0.0, 1.5, 4.0),
+            Vec3::new(60.0, 3.0, 0.2),
+        );
+        app.update();
+        // 45 degrees into the wall, to the right.
+        face(&mut app, -std::f32::consts::FRAC_PI_4);
+        press(&mut app, &[KeyCode::KeyW]);
+        run(&mut app, 1.0, FPS);
+        let from = player(&mut app).0;
+        run(&mut app, 1.0, FPS);
+        let moved = player(&mut app).0 - from;
+        assert!(moved.x > 1.8 && moved.z.abs() < 0.02, "{moved}");
+    }
+
+    #[test]
+    fn low_edges_block_walking_but_can_be_hopped_on() {
+        let mut app = world_with_floor(FPS);
+        let top = 0.15;
+        spawn_block(
+            &mut app,
+            Vec3::new(0.0, top / 2.0, 1.0),
+            Vec3::new(4.0, top, 4.0),
+        );
+        app.update();
+        press(&mut app, &[KeyCode::KeyW]);
+        run(&mut app, 1.5, FPS);
+        let position = player(&mut app).0;
+        assert!(position.y < 0.05 && position.z > 3.0, "at {position}");
+
+        press(&mut app, &[KeyCode::Space]);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
+        run(&mut app, 0.8, FPS);
+        let (position, player) = player(&mut app);
+        assert!(player.grounded && (position.y - top).abs() < 0.05);
+    }
+
+    /// A pile of 192 items, 1.6 m wide, across the way to -Z.
+    fn spawn_pile(app: &mut App) {
+        app.world_mut()
+            .run_system_cached(|mut commands: Commands, assets: Res<ItemAssets>| {
+                for index in 0..192u16 {
+                    let cell = Vec3::new(
+                        f32::from(index % 8) - 3.5,
+                        f32::from(index / 64) + 0.7,
+                        f32::from(index / 8 % 8) - 3.5,
+                    );
+                    let transform = Transform::from_translation(cell * 0.2)
+                        .with_rotation(Quat::from_rotation_y(f32::from(index)));
+                    let kind = ItemKind((index % 96) as u8);
+                    spawn_item(&mut commands, &assets, kind, transform);
+                }
+            })
+            .unwrap();
+    }
+
+    fn items_in_the_way(app: &mut App) -> usize {
+        let mut query = app.world_mut().query_filtered::<&Position, With<Item>>();
+        query
+            .iter(app.world())
+            .filter(|at| at.x.abs() < 0.2 && at.z.abs() < 0.8)
+            .count()
+    }
+
+    #[test]
+    fn a_pile_makes_way_without_slowing_the_player_or_being_launched() {
+        for (keys, multiplier, speed) in [
+            (&[KeyCode::KeyW][..], 1.0, 3.0),
+            (&[KeyCode::KeyW, KeyCode::ShiftLeft], 1.45, 7.25),
+        ] {
+            let mut app = world_with_floor(FPS);
+            app.world_mut().resource_mut::<WalkSpeed>().multiplier = multiplier;
+            spawn_pile(&mut app);
+            run(&mut app, 8.0, FPS);
+            let before = items_in_the_way(&mut app);
+
+            press(&mut app, keys);
+            let mut fastest = 0.0f32;
+            let mut highest = 0.0f32;
+            let mut steps = 0;
+            while player(&mut app).0.z > -3.0 {
+                app.update();
+                steps += 1;
+                assert!(steps < 400, "stuck at {}", player(&mut app).0);
+                if steps > 20 {
+                    let velocity = player(&mut app).1.velocity;
+                    assert!((velocity.length() - speed).abs() < 0.01, "{velocity}");
+                }
+                let mut items = app
+                    .world_mut()
+                    .query_filtered::<(&Position, &LinearVelocity), With<Item>>();
+                for (position, velocity) in items.iter(app.world()) {
+                    fastest = fastest.max(velocity.length());
+                    highest = highest.max(position.y);
+                    assert!(position.y > 0.0, "pushed through the floor");
+                }
+            }
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .reset_all();
+            run(&mut app, 8.0, FPS);
+            let after = items_in_the_way(&mut app);
+            println!("{speed} m/s: {before} -> {after} in the way, {fastest} m/s, {highest} m");
+            assert!(after * 2 < before, "{after} of {before} still in the way");
+            assert!(fastest < 4.5, "launched at {fastest} m/s");
+            assert!(highest < 1.0, "launched {highest} m up");
+        }
+    }
+
+    #[test]
+    fn items_against_a_wall_do_not_block_or_shoot_off() {
+        let mut app = world_with_floor(FPS);
+        spawn_pile(&mut app);
+        spawn_block(
+            &mut app,
+            Vec3::new(0.0, 1.5, -1.0),
+            Vec3::new(20.0, 3.0, 0.2),
+        );
+        run(&mut app, 6.0, FPS);
+        run_at_top_speed(&mut app);
+        for _ in 0..200 {
+            app.update();
+            let mut items = app
+                .world_mut()
+                .query_filtered::<(&Position, &LinearVelocity), With<Item>>();
+            for (position, velocity) in items.iter(app.world()) {
+                assert!(position.z > -0.95 && position.y > 0.0, "at {}", position.0);
+                assert!(velocity.length() < 4.5, "{} m/s", velocity.length());
+            }
+        }
+        assert!((player(&mut app).0.z + 0.9 - RADIUS).abs() < 0.05);
+    }
+
+    #[test]
+    fn standing_still_lets_items_sleep() {
+        let mut app = world_with_floor(FPS);
+        app.world_mut()
+            .run_system_cached(|mut commands: Commands, assets: Res<ItemAssets>| {
+                let at = Transform::from_translation(START + Vec3::new(0.1, 0.3, 0.0));
+                spawn_item(&mut commands, &assets, ItemKind(0), at);
+            })
+            .unwrap();
+        run(&mut app, 15.0, FPS);
+        let mut asleep = app
+            .world_mut()
+            .query_filtered::<(), (With<Item>, With<Sleeping>)>();
+        assert_eq!(asleep.iter(app.world()).count(), 1);
     }
 
     #[test]
