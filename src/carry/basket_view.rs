@@ -1,7 +1,7 @@
 //! Shows the carried items at the bottom of the view.
 //!
-//! The view hangs close in front of the camera, so it doesn't reach into walls
-//! and shelves. Sizes in it are in units of half the height of the screen.
+//! The view hangs so close to the camera that it doesn't reach into walls and
+//! shelves. Sizes in it are in units of half the height of the screen.
 
 use bevy::{
     camera::visibility::{NoFrustumCulling, VisibilitySystems},
@@ -14,8 +14,10 @@ use crate::{
     models::{Part, PartShape, build_mesh},
 };
 
-/// Metres from the camera.
-const DISTANCE: f32 = 0.4;
+/// Metres from the camera to the front of the basket; everything scales with
+/// it. The far side has to stay within the 0.3 m that the player keeps from
+/// walls, and the near side beyond the camera's near plane at 0.1 m.
+const DISTANCE: f32 = 0.18;
 /// How far the basket's front is below the middle of the screen, in view units.
 const DROP: f32 = 0.97;
 /// How far the basket leans towards the player.
@@ -387,6 +389,29 @@ mod tests {
                     assert!(size.x.max(size.z) < layout.cell, "{}", kind.name());
                     // On the floor of the basket.
                     assert!((place.translation.y - size.y / 2.0).abs() < 1e-4);
+                }
+            }
+        }
+    }
+
+    /// At the player's field of view, on a wide and a narrow window.
+    #[test]
+    fn the_view_fits_between_the_near_plane_and_a_wall() {
+        for aspect_ratio in [16.0 / 9.0, 1.0] {
+            let projection = Projection::Perspective(PerspectiveProjection {
+                fov: 65f32.to_radians(),
+                aspect_ratio,
+                ..default()
+            });
+            let view = view_transform(&GlobalTransform::IDENTITY, &projection);
+            for capacity in [12, 18, 24] {
+                let layout = Layout::new(capacity);
+                let depth = layout.rows as f32 * layout.cell + 0.1;
+                // From the outside of the front to the back, and as high as
+                // the selected item reaches.
+                for (y, z) in [(0.0, 0.05), (2.0, 0.05), (0.0, -depth), (2.0, -depth)] {
+                    let corner = view * Vec3::new(0.0, y * layout.cell, z);
+                    assert!((-0.29..-0.11).contains(&corner.z), "{corner}");
                 }
             }
         }

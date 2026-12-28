@@ -35,10 +35,13 @@ impl Plugin for CarryPlugin {
         app.add_plugins((targeting::TargetingPlugin, basket_view::BasketViewPlugin))
             .add_systems(
                 Update,
-                (select_item, drop_item, collect_items)
+                (
+                    (select_item, drop_item).run_if(hands_are_free),
+                    collect_items,
+                )
                     .chain()
                     .after(UpdateLookTarget)
-                    .run_if(in_state(GameState::Playing).and_then(hands_are_free)),
+                    .run_if(in_state(GameState::Playing)),
             )
             .add_observer(leave_physics);
     }
@@ -52,7 +55,7 @@ fn hands_are_free(carried_box: Res<CarriedBox>) -> bool {
 /// How the current press of the collect button is going.
 #[derive(Default)]
 struct Collecting {
-    /// The press began while playing, not on a menu button.
+    /// The press began while playing with free hands.
     active: bool,
     /// The full basket has already been shaken for this press.
     refused: bool,
@@ -63,6 +66,8 @@ struct Collecting {
 fn collect_items(
     mut commands: Commands,
     time: Res<Time>,
+    state: Res<State<GameState>>,
+    carried_box: Res<CarriedBox>,
     buttons: Res<ButtonInput<MouseButton>>,
     look_target: Res<LookTarget>,
     items: Query<&Item>,
@@ -71,6 +76,12 @@ fn collect_items(
     mut shake: ResMut<BasketShake>,
     mut collecting: Local<Collecting>,
 ) {
+    // A press that was used on a menu button, or while the basket was put
+    // away, does nothing here.
+    if state.is_changed() || !hands_are_free(carried_box) {
+        collecting.active = false;
+        return;
+    }
     if buttons.just_pressed(MouseButton::Left) {
         *collecting = Collecting {
             active: true,
@@ -224,7 +235,7 @@ mod test_support {
 
     use super::CarryPlugin;
     use crate::{
-        core::{CorePlugin, ItemKind, PlayerCamera},
+        core::{CorePlugin, GameState, ItemKind, PlayerCamera},
         models::{ItemAssets, ModelsPlugin, spawn_item},
     };
 
@@ -259,6 +270,10 @@ mod test_support {
         )));
         app.finish();
         app.cleanup();
+        // The game starts in the menu.
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
 
         app.world_mut().spawn((
             RigidBody::Static,
@@ -390,14 +405,10 @@ mod tests {
     fn a_button_held_since_the_menu_collects_nothing() {
         let mut app = test_app();
         spawn_row(&mut app, 1);
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Menu);
+        enter(&mut app, GameState::Menu);
         step(&mut app, 2);
         press(&mut app, MouseButton::Left);
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Playing);
+        enter(&mut app, GameState::Playing);
         step(&mut app, SECOND);
         assert!(basket(&app).items.is_empty());
     }
@@ -411,6 +422,10 @@ mod tests {
             .entity_mut(items[0])
             .insert(Packed { packing_box });
         press(&mut app, MouseButton::Left);
+        assert_eq!(
+            *app.world().resource::<LookTarget>(),
+            LookTarget::Box(packing_box)
+        );
         assert!(basket(&app).items.is_empty());
     }
 
@@ -499,8 +514,10 @@ mod tests {
             release(&mut app, KeyCode::KeyQ);
             step(&mut app, 4);
         }
+        assert!(basket(&app).items.is_empty());
         step(&mut app, 5 * SECOND);
         for item in items {
+            assert!(!app.world().entity(item).contains::<Carried>());
             let place = app.world().get::<Transform>(item).unwrap().translation;
             assert!(place.z > -0.45 && place.y > 0.0, "{place}");
         }
@@ -513,6 +530,7 @@ mod tests {
         turn_camera(&mut app, -0.8);
         press(&mut app, KeyCode::KeyQ);
         release(&mut app, KeyCode::KeyQ);
+        assert!(basket(&app).items.is_empty());
         step(&mut app, 2 * SECOND);
         let place = app.world().get::<Transform>(items[0]).unwrap().translation;
         let mut cameras = app
@@ -609,5 +627,39 @@ mod tests {
         press(&mut app, KeyCode::KeyQ);
         assert_eq!(basket(&app).items, [items[0], items[1], items[3]]);
         assert_eq!(basket(&app).selected_item(), Some(items[3]));
+    }
+
+    fn enter(app: &mut App, state: GameState) {
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(state);
+    }
+
+    #[test]
+    fn a_press_in_the_frame_play_starts_collects_nothing() {
+        let mut app = test_app();
+        spawn_row(&mut app, 1);
+        enter(&mut app, GameState::Menu);
+        step(&mut app, 2);
+        enter(&mut app, GameState::Playing);
+        press(&mut app, MouseButton::Left);
+        step(&mut app, SECOND);
+        assert!(basket(&app).items.is_empty());
+        release(&mut app, MouseButton::Left);
+        press(&mut app, MouseButton::Left);
+        assert_eq!(basket(&app).items.len(), 1);
+    }
+
+    #[test]
+    fn a_pause_ends_collecting() {
+        let mut app = test_app();
+        // Nothing in view yet when the button goes down.
+        press(&mut app, MouseButton::Left);
+        enter(&mut app, GameState::Paused);
+        step(&mut app, 2);
+        enter(&mut app, GameState::Playing);
+        spawn_row(&mut app, 1);
+        step(&mut app, SECOND);
+        assert!(basket(&app).items.is_empty());
     }
 }

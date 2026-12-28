@@ -13,8 +13,8 @@ use crate::core::*;
 
 /// How far the player can reach, in metres from the eyes.
 const REACH: f32 = 4.0;
-/// An item this close to the line of sight counts as looked at, if nothing is
-/// hit exactly.
+/// An item this close to the line of sight counts as looked at, unless
+/// another item or a box is hit exactly.
 const AIM_ASSIST: f32 = 0.07;
 
 pub struct TargetingPlugin;
@@ -103,8 +103,9 @@ impl Targets<'_, '_> {
                 && !ignored(collider)
         });
         let target = solid.map_or(LookTarget::Nothing, |hit| self.classify(hit.entity));
-        // An item that ended up in an empty place can still be picked up.
-        if matches!(target, LookTarget::Item(_)) {
+        // An empty place doesn't hide what stands in or behind it, unless the
+        // player is looking for a place to put a box.
+        if !carrying_box && matches!(target, LookTarget::Item(_) | LookTarget::Box(_)) {
             return target;
         }
 
@@ -114,10 +115,8 @@ impl Targets<'_, '_> {
                 && self.classify(collider) != LookTarget::Nothing
                 && !ignored(collider)
         });
-        if let Some(hit) = place {
-            return self.classify(hit.entity);
-        }
-        if target != LookTarget::Nothing || carrying_box {
+        let target = place.map_or(target, |hit| self.classify(hit.entity));
+        if carrying_box || matches!(target, LookTarget::Box(_)) {
             return target;
         }
 
@@ -131,7 +130,7 @@ impl Targets<'_, '_> {
                 &SpatialQueryFilter::DEFAULT,
                 &|collider| self.is_loose_item(collider),
             )
-            .map_or(LookTarget::Nothing, |hit| self.classify(hit.entity))
+            .map_or(target, |hit| self.classify(hit.entity))
     }
 
     /// The entity and its ancestors, nearest first.
@@ -301,7 +300,8 @@ mod tests {
     #[test]
     fn walls_block_the_view() {
         let mut app = test_app();
-        spawn_still_item(&mut app, 0, ahead(3.0));
+        let item = spawn_still_item(&mut app, 0, ahead(3.0));
+        assert_eq!(look(&mut app), LookTarget::Item(item));
         app.world_mut().spawn((
             RigidBody::Static,
             Collider::cuboid(2.0, 2.0, 0.1),
@@ -385,5 +385,41 @@ mod tests {
             .id();
         app.world_mut().resource_mut::<CarriedBox>().0 = Some(carried);
         assert_eq!(look(&mut app), LookTarget::PalletSpot(spot));
+    }
+
+    #[test]
+    fn an_empty_place_hides_the_box_behind_it_only_while_carrying() {
+        let mut app = test_app();
+        let spot = PalletSpot {
+            index: 0,
+            packing_box: None,
+        };
+        let spot = app.world_mut().spawn((spot, place(2.0))).id();
+        let behind = (
+            PackingBox::default(),
+            RigidBody::Static,
+            Collider::cuboid(1.1, 0.4, 0.2),
+            ahead(2.5),
+        );
+        let behind = app.world_mut().spawn(behind).id();
+        assert_eq!(look(&mut app), LookTarget::Box(behind));
+
+        let carried = app.world_mut().spawn(PackingBox::default()).id();
+        app.world_mut().resource_mut::<CarriedBox>().0 = Some(carried);
+        assert_eq!(look(&mut app), LookTarget::PalletSpot(spot));
+    }
+
+    #[test]
+    fn aim_assistance_works_in_front_of_an_empty_place() {
+        let mut app = test_app();
+        let spot = PalletSpot {
+            index: 0,
+            packing_box: None,
+        };
+        app.world_mut().spawn((spot, place(2.0)));
+        let mut transform = ahead(2.0);
+        transform.translation.x = 0.12;
+        let item = spawn_still_item(&mut app, 0, transform);
+        assert_eq!(look(&mut app), LookTarget::Item(item));
     }
 }
