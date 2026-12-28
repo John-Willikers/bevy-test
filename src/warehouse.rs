@@ -14,7 +14,7 @@ mod station;
 
 use bevy::prelude::*;
 
-use crate::core::PackingStation;
+use crate::core::{OpenFloor, PackingStation};
 
 // For the packing and shelving areas.
 #[allow(unused_imports)]
@@ -30,6 +30,9 @@ impl Plugin for WarehousePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<props::PropMaterials>()
             .init_resource::<PackingBoxAssets>()
+            .insert_resource(OpenFloor {
+                areas: layout::open_areas(),
+            })
             .add_systems(
                 Startup,
                 (

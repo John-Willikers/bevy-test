@@ -2,7 +2,7 @@
 
 A cozy 3D warehouse tidy-up game, made with [Bevy](https://bevy.org) 0.20 and
 [Avian](https://github.com/avianphysics/avian) physics. It is at an early
-stage: for now it drops one placeholder of each of the 96 items on a floor.
+stage: for now it drops one placeholder of each of the 96 items in a warehouse.
 
 ## Run it
 
@@ -41,4 +41,6 @@ Areas only talk to each other through the types and messages in `src/core.rs`.
 - `src/catalogue.rs`: the 96 item kinds, 12 for each of the 8 departments
 - `src/models.rs`: turns recipes into meshes and spawns items; the recipes are
   in `src/models/food.rs` and `src/models/household.rs`
+- `src/warehouse.rs`: the room and everything that stands in it; the sizes and
+  places are in `src/warehouse/layout.rs`
 - `src/test_scene.rs`: the temporary scene

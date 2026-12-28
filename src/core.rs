@@ -205,6 +205,15 @@ pub struct BoxSpot {
 #[reflect(Component)]
 pub struct ShopCounter;
 
+/// The parts of the floor where items can lie, as rectangles of world X and Z
+/// that don't overlap. An item whose centre is inside one is clear of the
+/// walls and everything that stands in the room, at every size of the station.
+#[derive(Resource, Debug, Default, Clone, Reflect)]
+#[reflect(Resource)]
+pub struct OpenFloor {
+    pub areas: Vec<Rect>,
+}
+
 // ---------------------------------------------------------------------------
 // Play resources
 

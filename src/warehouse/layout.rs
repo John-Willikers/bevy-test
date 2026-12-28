@@ -10,6 +10,12 @@ use crate::core::Department;
 /// Inside width, height and depth of the room.
 pub const ROOM: Vec3 = Vec3::new(40.0, 6.0, 30.0);
 
+/// Width and height of the loading door, in the middle of the south wall.
+pub const DOOR: Vec2 = Vec2::new(4.4, 3.4);
+/// The width of the door with its frame, and the depth of the striped floor
+/// in front of it.
+const DOORWAY: Vec2 = Vec2::new(DOOR.x + 0.8, 1.6);
+
 /// Outside width, height and depth of a packing box.
 pub const BOX_SIZE: Vec3 = Vec3::new(1.1, 0.2, 0.36);
 
@@ -118,4 +124,76 @@ pub fn level_height(level: u8) -> f32 {
 /// middle, as the shelf has a back.
 pub fn box_spot_in_shelf(level: u8) -> Transform {
     Transform::from_xyz(0.0, level_height(level), 0.02)
+}
+
+/// The floor below a turned object of this width and depth.
+fn footprint(at: Transform, size: Vec2) -> Rect {
+    let [x, z] = [Vec3::X * size.x, Vec3::Z * size.y].map(|side| (at.rotation * side).xz().abs());
+    Rect::from_center_size(at.translation.xz(), x + z)
+}
+
+/// Everything the player walks up to. The station has its full size.
+pub fn destinations() -> Vec<Rect> {
+    let mut rects = vec![
+        Rect::from_center_size(STATION, STATION_SIZE),
+        Rect::from_center_size(PALLET, PALLET_SIZE),
+        footprint(
+            on_floor(COUNTER).with_rotation(Quat::from_rotation_y(COUNTER_YAW)),
+            COUNTER_SIZE,
+        ),
+    ];
+    rects.extend(Department::ALL.map(|department| {
+        let area = department_area(department);
+        footprint(
+            area * Transform::from_xyz(0.0, 0.0, AREA_SIZE.y / 2.0),
+            AREA_SIZE,
+        )
+    }));
+    rects
+}
+
+/// The rectangles of floor that are left between everything.
+pub fn open_areas() -> Vec<Rect> {
+    /// More than half the diagonal of the largest item.
+    const ITEM: f32 = 0.3;
+    /// Keeps a path free around the places the player walks up to.
+    const PATH: f32 = 0.8;
+
+    let decorations = PLANTS
+        .map(|at| Rect::from_center_size(at, Vec2::splat(PLANT_SIZE)))
+        .into_iter()
+        .chain([
+            Rect::from_center_size(CRATES, CRATES_SIZE),
+            Rect::from_center_size(Vec2::new(0.0, (ROOM.z - DOORWAY.y) / 2.0), DOORWAY),
+        ]);
+    let holes = destinations()
+        .into_iter()
+        .map(|rect| rect.inflate(PATH))
+        .chain(decorations.map(|rect| rect.inflate(ITEM)));
+
+    let room = Rect::from_center_size(Vec2::ZERO, ROOM.xz()).inflate(-ITEM);
+    holes.fold(vec![room], |areas, hole| {
+        areas
+            .into_iter()
+            .flat_map(|area| without(area, hole))
+            .collect()
+    })
+}
+
+/// Cuts a hole out of an area, which leaves up to four rectangles.
+fn without(area: Rect, hole: Rect) -> Vec<Rect> {
+    let hole = area.intersect(hole);
+    if hole.is_empty() {
+        return vec![area];
+    }
+    let rect = Rect::new;
+    [
+        rect(area.min.x, area.min.y, hole.min.x, area.max.y),
+        rect(hole.max.x, area.min.y, area.max.x, area.max.y),
+        rect(hole.min.x, area.min.y, hole.max.x, hole.min.y),
+        rect(hole.min.x, hole.max.y, hole.max.x, area.max.y),
+    ]
+    .into_iter()
+    .filter(|rest| !rest.is_empty())
+    .collect()
 }

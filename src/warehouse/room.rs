@@ -7,7 +7,7 @@ use bevy::{
 };
 
 use super::{
-    layout::{CRATES, CRATES_SIZE, PLANT_SIZE, PLANTS, ROOM, on_floor},
+    layout::{CRATES, CRATES_SIZE, DOOR, PLANT_SIZE, PLANTS, ROOM, on_floor},
     props::*,
 };
 use crate::models::{Part, PartShape};
@@ -21,7 +21,6 @@ const LAMP_LIGHT: Color = Color::srgb(1.0, 0.89, 0.75);
 /// How far the walls, floor and ceiling reach outwards. They are thick so
 /// that nothing can be pushed through them.
 const THICKNESS: f32 = 1.0;
-const DOOR: Vec2 = Vec2::new(4.4, 3.4);
 
 pub fn spawn_room(mut props: Props) {
     spawn_shell(&mut props);
