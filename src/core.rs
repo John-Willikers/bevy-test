@@ -47,9 +47,8 @@ impl Plugin for CorePlugin {
 
 #[derive(States, Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Reflect)]
 pub enum GameState {
-    Menu,
-    // The start state until the menu exists; then `Menu` becomes the default.
     #[default]
+    Menu,
     Playing,
     Shopping,
     Paused,
@@ -428,10 +427,7 @@ mod tests {
         app.update();
 
         let world = app.world();
-        assert_eq!(
-            *world.resource::<State<GameState>>().get(),
-            GameState::Playing
-        );
+        assert_eq!(*world.resource::<State<GameState>>().get(), GameState::Menu);
         assert_eq!(world.resource::<Basket>().capacity, 12);
         assert_eq!(world.resource::<PackingStation>().open_slots, 3);
         assert_eq!(world.resource::<WalkSpeed>().multiplier, 1.0);

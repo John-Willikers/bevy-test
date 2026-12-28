@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 
 mod hud;
+mod menu;
 pub mod style;
 mod toasts;
 
@@ -10,7 +11,12 @@ pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((style::StylePlugin, hud::HudPlugin, toasts::ToastsPlugin));
+        app.add_plugins((
+            style::StylePlugin,
+            hud::HudPlugin,
+            menu::MenuPlugin,
+            toasts::ToastsPlugin,
+        ));
     }
 }
 

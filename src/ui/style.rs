@@ -8,6 +8,9 @@ use bevy::{
     window::PrimaryWindow,
 };
 
+use super::layer;
+use crate::core::GameState;
+
 /// Panel background.
 pub const CREAM: Color = Color::srgb(1.0, 0.97, 0.90);
 /// Panel edges and the empty part of bars.
@@ -37,6 +40,36 @@ impl Plugin for StylePlugin {
                 (color_buttons, apply_opacity).before(UiSystems::Prepare),
             );
     }
+}
+
+/// A dimmed full-screen backdrop that centres its children and lives as long
+/// as the state. It keeps clicks from reaching the display below it.
+pub fn overlay(state: GameState) -> impl Bundle {
+    (
+        DespawnOnExit(state),
+        GlobalZIndex(layer::MENU),
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+        BackgroundColor(INK.with_alpha(0.4)),
+    )
+}
+
+/// A panel for menus and other screens: large, with its content in a centred
+/// column.
+pub fn screen_panel() -> impl Bundle {
+    panel(Node {
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        row_gap: px(16),
+        padding: UiRect::axes(px(48), px(34)),
+        ..default()
+    })
 }
 
 /// A rounded cream panel. Set the layout in `node`; its border and corners
