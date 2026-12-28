@@ -3,6 +3,7 @@ use bevy::prelude::*;
 
 mod audio;
 mod carry;
+mod catalogue;
 mod core;
 mod dev_tools;
 mod packing;
