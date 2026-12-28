@@ -206,3 +206,55 @@ pub static CATALOGUE: [ItemDef; KIND_COUNT] = [
     item("Cactus", StationeryGarden, Cylinder, [0.16, 0.24, 0.16]),
     item("Birdhouse", StationeryGarden, Cuboid, [0.20, 0.27, 0.18]),
 ];
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use avian3d::prelude::SimpleCollider;
+
+    use super::*;
+
+    const MAX_SIDE: f32 = 0.3;
+
+    #[test]
+    fn every_department_has_twelve_kinds_in_order() {
+        for department in Department::ALL {
+            let count = CATALOGUE
+                .iter()
+                .filter(|def| def.department == department)
+                .count();
+            assert_eq!(count, 12, "{}", department.name());
+        }
+        assert!(CATALOGUE.is_sorted_by_key(|def| def.department.index()));
+    }
+
+    #[test]
+    fn names_are_unique() {
+        let mut names = HashSet::new();
+        for def in &CATALOGUE {
+            assert!(names.insert(def.name), "{} is there twice", def.name);
+        }
+    }
+
+    #[test]
+    fn sizes_are_within_the_limit() {
+        for def in &CATALOGUE {
+            assert!(def.size.min_element() > 0.0, "{}", def.name);
+            assert!(def.size.max_element() <= MAX_SIDE, "{}", def.name);
+        }
+    }
+
+    #[test]
+    fn colliders_fill_their_size() {
+        for def in &CATALOGUE {
+            let size = def.collider().aabb(Vec3::ZERO, Quat::IDENTITY, 0.0).size();
+            assert!(
+                (size - def.size).abs().max_element() < 0.001,
+                "{} is {}, but its collider is {size}",
+                def.name,
+                def.size
+            );
+        }
+    }
+}
