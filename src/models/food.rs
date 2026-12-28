@@ -21,6 +21,7 @@ const DARK_GREEN: u32 = 0x3d8f4b;
 const LIME: u32 = 0xbfe38a;
 const BLUE: u32 = 0x58a6ee;
 
+const PALE_BLUE: u32 = 0xbfe6fb;
 const PURPLE: u32 = 0x8a5cc2;
 const CRUST: u32 = 0xe3a254;
 const DARK_CRUST: u32 = 0xbf7636;
@@ -55,6 +56,30 @@ pub fn recipe(kind: ItemKind) -> Vec<Part> {
         "Cinnamon Roll" => cinnamon_roll(),
         "Cake Slice" => cake_slice(),
         "Gingerbread Person" => gingerbread_person(),
+        "Soup Can" => soup_can(),
+        "Cereal Box" => cereal_box(),
+        "Jam Jar" => jam_jar(),
+        "Honey Bear" => honey_bear(),
+        "Flour Sack" => flour_sack(),
+        "Pasta Box" => pasta_box(),
+        "Ketchup Bottle" => ketchup_bottle(),
+        "Tuna Tin" => tuna_tin(),
+        "Egg Carton" => egg_carton(),
+        "Pickle Jar" => pickle_jar(),
+        "Chocolate Bar" => chocolate_bar(),
+        "Popcorn Bucket" => popcorn_bucket(),
+        "Milk Carton" => milk_carton(),
+        "Soda Can" => soda_can(),
+        "Water Bottle" => water_bottle(),
+        "Juice Box" => juice_box(),
+        "Milk Jug" => milk_jug(),
+        "Coffee Cup" => coffee_cup(),
+        "Bubble Tea" => bubble_tea(),
+        "Tea Box" => tea_box(),
+        "Lemonade Pitcher" => lemonade_pitcher(),
+        "Coconut Drink" => coconut_drink(),
+        "Six-Pack" => six_pack(),
+        "Soda Bottle" => soda_bottle(),
         _ => placeholder(kind),
     }
 }
@@ -614,6 +639,501 @@ fn gingerbread_person() -> Vec<Part> {
     parts
 }
 
+// ---------------------------------------------------------------------------
+// Pantry
+
+fn soup_can() -> Vec<Part> {
+    let mut parts = vec![
+        round(Cylinder, 0.114, 0.166, SILVER),
+        round(Cylinder, 0.120, 0.010, SILVER).at(0.0, 0.080, 0.0),
+        round(Cylinder, 0.120, 0.010, SILVER).at(0.0, -0.080, 0.0),
+        round(Cylinder, 0.117, 0.130, RED),
+        round(Cylinder, 0.1185, 0.060, WHITE).at(0.0, -0.016, 0.0),
+    ];
+    parts.extend(face(-0.012, 0.0575, 0.059, 1.3));
+    parts
+}
+
+fn cereal_box() -> Vec<Part> {
+    let mut parts = vec![
+        part(
+            RoundedCuboid { radius: 0.005 },
+            [0.200, 0.246, 0.064],
+            PURPLE,
+        )
+        .at(0.0, -0.017, 0.0),
+        part(Cuboid, [0.150, 0.034, 0.066], YELLOW).at(0.0, 0.074, 0.0),
+        part(Slice { degrees: 180.0 }, [0.140, 0.064, 0.072], PALE_BLUE)
+            .rotated(turn_z(180.0))
+            .at(0.0, -0.080, 0.0),
+        part(Cuboid, [0.150, 0.010, 0.074], WHITE).at(0.0, -0.046, 0.0),
+    ];
+    // Open flaps.
+    for side in [-1.0, 1.0] {
+        parts.push(
+            part(Cuboid, [0.190, 0.040, 0.004], 0xb593dd)
+                .rotated(turn_x(side * 12.0))
+                .at(0.0, 0.120, side * 0.034),
+        );
+    }
+    parts.extend(
+        [
+            (-0.045, -0.018, RED),
+            (0.0, -0.014, ORANGE),
+            (0.045, -0.018, LIME),
+            (-0.022, 0.022, YELLOW),
+            (0.024, 0.024, PINK),
+        ]
+        .map(|(x, y, color)| {
+            round(Torus, 0.038, 0.012, color)
+                .rotated(turn_x(90.0))
+                .at(x, y, 0.032)
+        }),
+    );
+    parts
+}
+
+fn jam_jar() -> Vec<Part> {
+    let mut parts = vec![
+        round(Cylinder, 0.110, 0.084, DARK_RED).at(0.0, -0.028, 0.0),
+        round(Dome, 0.110, 0.030, DARK_RED).at(0.0, 0.029, 0.0),
+        // A cloth cover, tied with a ribbon.
+        round(Frustum { top: 0.82 }, 0.120, 0.022, PINK).at(0.0, 0.034, 0.0),
+        round(Torus, 0.106, 0.010, RED).at(0.0, 0.045, 0.0),
+        round(Dome, 0.102, 0.026, PINK).at(0.0, 0.057, 0.0),
+        round(Cylinder, 0.113, 0.048, CREAM).at(0.0, -0.030, 0.0),
+    ];
+    parts.extend(face(-0.025, 0.0550, 0.0565, 1.0));
+    parts
+}
+
+fn honey_bear() -> Vec<Part> {
+    const HONEY: u32 = 0xf7a928;
+    let mut parts = vec![
+        round(Cylinder, 0.094, 0.040, HONEY).at(0.0, -0.090, 0.0),
+        round(Sphere, 0.119, 0.120, HONEY).at(0.0, -0.045, 0.0),
+        round(Sphere, 0.088, 0.078, HONEY).at(0.0, 0.032, 0.0),
+        round(Sphere, 0.029, 0.029, HONEY).at(-0.034, 0.064, 0.0),
+        round(Sphere, 0.029, 0.029, HONEY).at(0.034, 0.064, 0.0),
+        round(Cylinder, 0.044, 0.018, YELLOW).at(0.0, 0.075, 0.0),
+        round(Cone, 0.030, 0.030, YELLOW).at(0.0, 0.095, 0.0),
+        part(Sphere, [0.072, 0.064, 0.020], CREAM).at(0.0, -0.048, 0.050),
+        part(Sphere, [0.034, 0.024, 0.016], CREAM).at(0.0, 0.021, 0.041),
+    ];
+    parts.extend(small_face(0.036, 0.043, 0.044, 1.0));
+    // The smile goes on the muzzle.
+    parts.last_mut().unwrap().offset = Vec3::new(0.0, 0.021, 0.049);
+    parts
+}
+
+fn flour_sack() -> Vec<Part> {
+    let mut parts = vec![
+        part(
+            RoundedCuboid { radius: 0.035 },
+            [0.180, 0.180, 0.114],
+            CREAM,
+        )
+        .at(0.0, -0.030, 0.0),
+        part(Sphere, [0.150, 0.070, 0.090], CREAM).at(0.0, 0.056, 0.0),
+        part(Torus, [0.082, 0.018, 0.062], BROWN).at(0.0, 0.086, 0.0),
+        part(Frustum { top: 1.7 }, [0.070, 0.040, 0.050], CREAM).at(0.0, 0.100, 0.0),
+        part(Cuboid, [0.112, 0.012, 0.1155], BLUE).at(0.0, 0.016, 0.0),
+        part(Cuboid, [0.112, 0.012, 0.1155], BLUE).at(0.0, -0.076, 0.0),
+    ];
+    parts.extend(face(-0.022, 0.056, f32::INFINITY, 1.7));
+    parts
+}
+
+fn pasta_box() -> Vec<Part> {
+    const PASTA: u32 = 0xffd667;
+    let mut parts = vec![
+        part(RoundedCuboid { radius: 0.005 }, [0.108, 0.235, 0.064], BLUE).at(0.0, -0.0225, 0.0),
+        part(Cuboid, [0.110, 0.140, 0.066], CREAM).at(0.0, -0.040, 0.0),
+    ];
+    // Bow-tie pasta; each part shows on the front and the back.
+    for y in [-0.004, -0.074] {
+        let wing = part(Slice { degrees: 80.0 }, [0.058, 0.044, 0.069], 0xf2b93b);
+        parts.extend([
+            wing.rotated(turn_z(90.0)).at(-0.020, y, 0.0),
+            wing.rotated(turn_z(-90.0)).at(0.020, y, 0.0),
+            part(Cuboid, [0.014, 0.022, 0.070], DARK_ORANGE).at(0.0, y, 0.0),
+        ]);
+    }
+    // Spaghetti sticking out of the top.
+    parts.extend(
+        [(-0.024, -3.0), (-0.008, 1.0), (0.008, -1.0), (0.024, 3.0)].map(
+            |(x, lean): (f32, f32)| {
+                round(Cylinder, 0.007, 0.060, PASTA)
+                    .rotated(turn_z(-lean))
+                    .at(x, 0.1095, 0.0)
+            },
+        ),
+    );
+    parts
+}
+
+fn ketchup_bottle() -> Vec<Part> {
+    vec![
+        round(Cylinder, 0.096, 0.135, RED).at(0.0, -0.0575, 0.0),
+        round(Torus, 0.100, 0.020, RED).at(0.0, -0.115, 0.0),
+        round(Dome, 0.096, 0.050, RED).at(0.0, 0.035, 0.0),
+        round(Cylinder, 0.054, 0.024, WHITE).at(0.0, 0.064, 0.0),
+        round(Frustum { top: 0.35 }, 0.036, 0.050, WHITE).at(0.0, 0.100, 0.0),
+        round(Cylinder, 0.098, 0.070, WHITE).at(0.0, -0.048, 0.0),
+        part(Cylinder, [0.046, 0.010, 0.040], RED)
+            .rotated(turn_x(90.0))
+            .at(0.0, -0.052, 0.0450),
+        part(Sphere, [0.032, 0.012, 0.010], DARK_GREEN).at(0.0, -0.033, 0.0455),
+    ]
+}
+
+fn tuna_tin() -> Vec<Part> {
+    vec![
+        round(Cylinder, 0.144, 0.046, SILVER).at(0.0, -0.007, 0.0),
+        round(Torus, 0.150, 0.009, SILVER).at(0.0, -0.0255, 0.0),
+        round(Torus, 0.150, 0.009, SILVER).at(0.0, 0.0145, 0.0),
+        round(Cylinder, 0.147, 0.028, YELLOW).at(0.0, -0.005, 0.0),
+        // A fish on the lid.
+        part(Sphere, [0.080, 0.024, 0.044], BLUE).at(-0.008, 0.018, 0.0),
+        part(Slice { degrees: 70.0 }, [0.044, 0.034, 0.010], BLUE)
+            .rotated(turn_y(-90.0) * turn_x(-90.0))
+            .at(0.040, 0.020, 0.0),
+        round(Sphere, 0.009, 0.008, INK).at(-0.032, 0.026, 0.009),
+        part(Sphere, [0.026, 0.010, 0.012], PALE_BLUE)
+            .rotated(turn_y(30.0))
+            .at(0.000, 0.0250, 0.0),
+    ]
+}
+
+fn egg_carton() -> Vec<Part> {
+    const PULP: u32 = 0x9fb0c4;
+    let mut parts = vec![
+        part(Cuboid, [0.268, 0.046, 0.110], PULP).at(0.0, -0.022, 0.0),
+        part(Cuboid, [0.280, 0.008, 0.120], 0xb5c4d4).at(0.0, -0.002, 0.0),
+    ];
+    for (row, z) in [-0.028, 0.028].into_iter().enumerate() {
+        for column in 0..4 {
+            let color = if (row + column) % 3 == 0 {
+                0xe9b68c
+            } else {
+                WHITE
+            };
+            parts.push(part(Sphere, [0.050, 0.070, 0.050], color).at(
+                -0.096 + 0.064 * column as f32,
+                0.010,
+                z,
+            ));
+        }
+    }
+    parts
+}
+
+fn pickle_jar() -> Vec<Part> {
+    let mut parts = vec![
+        round(Cylinder, 0.138, 0.150, LIME).at(0.0, -0.030, 0.0),
+        round(Torus, 0.146, 0.022, LIME).at(0.0, -0.094, 0.0),
+        round(Frustum { top: 0.85 }, 0.138, 0.022, LIME).at(0.0, 0.056, 0.0),
+        round(Cylinder, 0.124, 0.036, YELLOW).at(0.0, 0.087, 0.0),
+        round(Torus, 0.130, 0.012, YELLOW).at(0.0, 0.075, 0.0),
+    ];
+    // Pickles pressed against the glass.
+    parts.extend(turns(5, 0.0).enumerate().map(|(index, turn)| {
+        let pickle = part(Capsule, [0.040, 0.100, 0.022], DARK_GREEN)
+            .rotated(turn_z(if index % 2 == 0 { 9.0 } else { -9.0 }))
+            .at(0.0, -0.022, 0.063);
+        around(pickle, turn)
+    }));
+    parts
+}
+
+fn chocolate_bar() -> Vec<Part> {
+    let mut parts = vec![
+        part(RoundedCuboid { radius: 0.014 }, [0.108, 0.058, 0.116], RED).at(0.0, 0.0, 0.052),
+        part(Cuboid, [0.104, 0.050, 0.020], SILVER)
+            .rotated(turn_y(4.0))
+            .at(0.0, 0.0, -0.010),
+        part(Cuboid, [0.110, 0.060, 0.026], YELLOW).at(0.0, 0.0, 0.056),
+        part(Cuboid, [0.098, 0.042, 0.110], CHOCOLATE).at(0.0, -0.009, -0.055),
+    ];
+    for x in [-0.024, 0.024] {
+        for z in [-0.037, -0.082] {
+            parts.push(part(Frustum { top: 0.75 }, [0.056, 0.014, 0.056], BROWN).at(x, 0.016, z));
+        }
+    }
+    parts
+}
+
+fn popcorn_bucket() -> Vec<Part> {
+    const BUTTER: u32 = 0xffe08a;
+    let mut parts = vec![
+        round(Frustum { top: 1.36 }, 0.126, 0.170, WHITE).at(0.0, -0.030, 0.0),
+        round(Sphere, 0.068, 0.060, CREAM).at(0.0, 0.084, 0.0),
+    ];
+    parts.extend(turns(5, 0.0).map(|turn| {
+        let stripe = part(Cuboid, [0.040, 0.171, 0.010], RED)
+            .rotated(turn_x(7.6))
+            .at(0.0, -0.030, 0.0685);
+        around(stripe, turn)
+    }));
+    parts.extend(turns(5, 36.0).enumerate().map(|(index, turn)| {
+        let color = if index % 2 == 0 { BUTTER } else { CREAM };
+        around(
+            round(Sphere, 0.066, 0.058, color).at(0.0, 0.062, 0.048),
+            turn,
+        )
+    }));
+    parts
+}
+
+// ---------------------------------------------------------------------------
+// Drinks
+
+fn milk_carton() -> Vec<Part> {
+    let mut parts = vec![
+        part(
+            RoundedCuboid { radius: 0.006 },
+            [0.120, 0.174, 0.114],
+            WHITE,
+        )
+        .at(0.0, -0.043, 0.0),
+        // A cuboid on its edge makes the sloping roof.
+        part(Cuboid, [0.118, 0.080, 0.080], BLUE)
+            .rotated(turn_x(45.0))
+            .at(0.0, 0.043, 0.0),
+        part(Cuboid, [0.120, 0.036, 0.014], WHITE).at(0.0, 0.112, 0.0),
+        part(Cuboid, [0.1205, 0.040, 0.1155], BLUE).at(0.0, -0.105, 0.0),
+    ];
+    parts.extend(face(-0.022, 0.0565, f32::INFINITY, 1.3));
+    parts
+}
+
+fn soda_can() -> Vec<Part> {
+    vec![
+        round(Cylinder, 0.086, 0.122, ORANGE).at(0.0, -0.003, 0.0),
+        round(Frustum { top: 0.8 }, 0.090, 0.014, SILVER).at(0.0, 0.065, 0.0),
+        round(Frustum { top: 1.25 }, 0.072, 0.016, SILVER).at(0.0, -0.072, 0.0),
+        round(Torus, 0.076, 0.008, SILVER).at(0.0, 0.0735, 0.0),
+        part(Sphere, [0.030, 0.006, 0.018], WHITE).at(0.006, 0.0765, 0.0),
+        round(Cylinder, 0.088, 0.014, WHITE).at(0.0, -0.046, 0.0),
+        // An orange slice on the front.
+        round(Cylinder, 0.050, 0.010, WHITE)
+            .rotated(turn_x(90.0))
+            .at(0.0, 0.010, 0.0390),
+        round(Cylinder, 0.038, 0.010, YELLOW)
+            .rotated(turn_x(90.0))
+            .at(0.0, 0.010, 0.0400),
+    ]
+}
+
+fn water_bottle() -> Vec<Part> {
+    let mut parts = vec![
+        round(Cylinder, 0.082, 0.170, PALE_BLUE).at(0.0, -0.050, 0.0),
+        round(Dome, 0.082, 0.050, PALE_BLUE).at(0.0, 0.060, 0.0),
+        round(Cylinder, 0.040, 0.034, PALE_BLUE).at(0.0, 0.090, 0.0),
+        round(Cylinder, 0.050, 0.030, BLUE).at(0.0, 0.120, 0.0),
+        round(Cylinder, 0.086, 0.054, BLUE).at(0.0, -0.008, 0.0),
+        // A water drop on the label.
+        part(Sphere, [0.024, 0.024, 0.008], WHITE).at(0.0, -0.016, 0.0405),
+        part(Cone, [0.021, 0.024, 0.007], WHITE).at(0.0, 0.002, 0.041),
+    ];
+    parts.extend(
+        [-0.123, -0.095, -0.067, 0.034]
+            .map(|y| round(Torus, 0.090, 0.024, PALE_BLUE).at(0.0, y, 0.0)),
+    );
+    parts
+}
+
+fn juice_box() -> Vec<Part> {
+    let mut parts = vec![
+        part(RoundedCuboid { radius: 0.005 }, [0.100, 0.122, 0.062], LIME).at(0.0, -0.024, 0.0),
+        part(Cuboid, [0.101, 0.020, 0.063], GREEN).at(0.0, 0.022, 0.0),
+        round(Cylinder, 0.011, 0.040, WHITE).at(0.026, 0.054, 0.0),
+        round(Capsule, 0.011, 0.040, WHITE)
+            .rotated(turn_z(68.0))
+            .at(0.011, 0.0745, 0.0),
+        // An apple with a face.
+        part(Sphere, [0.062, 0.056, 0.014], RED).at(0.0, -0.036, 0.0265),
+        part(Sphere, [0.024, 0.010, 0.010], DARK_GREEN)
+            .rotated(turn_z(25.0))
+            .at(0.010, -0.006, 0.0295),
+    ];
+    parts.extend(small_face(-0.032, 0.0315, 0.12, 0.8));
+    parts
+}
+
+fn milk_jug() -> Vec<Part> {
+    const PLASTIC: u32 = 0xeaf4fb;
+    let mut parts = vec![
+        part(
+            RoundedCuboid { radius: 0.026 },
+            [0.170, 0.160, 0.144],
+            PLASTIC,
+        )
+        .at(0.0, -0.055, 0.0),
+        part(Frustum { top: 0.34 }, [0.150, 0.090, 0.130], PLASTIC).at(-0.010, 0.062, 0.0),
+        round(Cylinder, 0.050, 0.020, PLASTIC).at(-0.010, 0.108, 0.0),
+        round(Cylinder, 0.060, 0.026, RED).at(-0.010, 0.122, 0.0),
+        part(Torus, [0.100, 0.024, 0.110], PLASTIC)
+            .rotated(turn_x(90.0))
+            .at(0.034, 0.050, 0.0),
+        part(Cuboid, [0.118, 0.014, 0.1455], RED).at(0.0, -0.106, 0.0),
+    ];
+    parts.extend(face(-0.036, 0.071, f32::INFINITY, 1.7));
+    parts
+}
+
+fn coffee_cup() -> Vec<Part> {
+    let mut parts = vec![
+        round(Frustum { top: 1.3 }, 0.078, 0.140, WHITE).at(0.0, -0.025, 0.0),
+        round(Frustum { top: 1.12 }, 0.090, 0.064, DARK_CRUST).at(0.0, -0.026, 0.0),
+        round(Cylinder, 0.110, 0.014, BROWN).at(0.0, 0.050, 0.0),
+        round(Frustum { top: 0.88 }, 0.100, 0.026, BROWN).at(0.0, 0.069, 0.0),
+        part(Sphere, [0.026, 0.020, 0.014], CHOCOLATE).at(0.0, 0.085, 0.030),
+    ];
+    parts.extend(face(-0.020, 0.0475, 0.049, 1.0));
+    parts
+}
+
+fn bubble_tea() -> Vec<Part> {
+    let mut parts = vec![
+        round(Frustum { top: 1.36 }, 0.080, 0.150, 0xf0c39c).at(0.0, -0.050, 0.0),
+        round(Cylinder, 0.120, 0.012, PINK).at(0.0, 0.028, 0.0),
+        round(Dome, 0.110, 0.046, PALE_BLUE).at(0.0, 0.057, 0.0),
+        round(Cylinder, 0.020, 0.080, PINK)
+            .rotated(turn_z(-12.0))
+            .at(0.012, 0.084, 0.0),
+    ];
+    parts.extend(turns(5, 36.0).map(|turn| {
+        around(
+            round(Sphere, 0.026, 0.026, CHOCOLATE).at(0.0, -0.104, 0.035),
+            turn,
+        )
+    }));
+    parts.extend(small_face(-0.030, 0.050, 0.050, 1.2));
+    parts
+}
+
+fn tea_box() -> Vec<Part> {
+    let mut parts = vec![
+        part(
+            RoundedCuboid { radius: 0.005 },
+            [0.170, 0.078, 0.104],
+            GREEN,
+        )
+        .at(0.0, -0.016, 0.0),
+        part(Cuboid, [0.156, 0.004, 0.090], DARK_GREEN).at(0.0, 0.023, 0.0),
+        // A cup on the front.
+        part(Slice { degrees: 180.0 }, [0.062, 0.036, 0.107], WHITE)
+            .rotated(turn_z(180.0))
+            .at(-0.006, -0.020, 0.0),
+        round(Torus, 0.026, 0.007, WHITE)
+            .rotated(turn_x(90.0))
+            .at(0.028, -0.014, 0.0510),
+        part(Capsule, [0.006, 0.020, 0.006], WHITE)
+            .rotated(turn_z(14.0))
+            .at(-0.006, 0.010, 0.0515),
+    ];
+    // Tea bags in a row, sticking out of the top.
+    parts.extend(
+        [
+            (-0.060, PINK),
+            (-0.036, YELLOW),
+            (-0.012, PALE_BLUE),
+            (0.012, ORANGE),
+            (0.036, LIME),
+            (0.060, PURPLE),
+        ]
+        .map(|(x, color)| {
+            part(Cuboid, [0.010, 0.060, 0.076], color)
+                .rotated(turn_z(-6.0))
+                .at(x, 0.0245, 0.0)
+        }),
+    );
+    parts
+}
+
+fn lemonade_pitcher() -> Vec<Part> {
+    let mut parts = vec![
+        round(Frustum { top: 1.14 }, 0.128, 0.190, YELLOW).at(-0.028, -0.030, 0.0),
+        round(Cylinder, 0.150, 0.026, PALE_BLUE).at(-0.028, 0.074, 0.0),
+        part(Cone, [0.050, 0.040, 0.050], PALE_BLUE)
+            .rotated(turn_z(140.0))
+            .at(-0.094, 0.074, 0.0),
+        part(Torus, [0.130, 0.024, 0.150], PALE_BLUE)
+            .rotated(turn_x(90.0))
+            .at(0.045, -0.010, 0.0),
+        part(Cuboid, [0.044, 0.044, 0.044], WHITE)
+            .rotated(turn_y(30.0) * turn_x(20.0))
+            .at(-0.054, 0.090, -0.015),
+        // A lemon slice on the rim.
+        round(Cylinder, 0.070, 0.012, 0xffc928)
+            .rotated(turn_y(-20.0) * turn_x(90.0))
+            .at(0.012, 0.090, 0.030),
+        round(Cylinder, 0.056, 0.014, 0xfff3a6)
+            .rotated(turn_y(-20.0) * turn_x(90.0))
+            .at(0.012, 0.090, 0.030),
+    ];
+    parts.extend(face(-0.020, 0.067, 0.068, 1.6).into_iter().map(|mut part| {
+        part.offset.x -= 0.028;
+        part
+    }));
+    parts
+}
+
+fn coconut_drink() -> Vec<Part> {
+    let mut parts = vec![
+        round(Dome, 0.170, 0.134, BROWN)
+            .rotated(turn_x(180.0))
+            .at(0.0, -0.033, 0.0),
+        round(Torus, 0.168, 0.020, WHITE).at(0.0, 0.034, 0.0),
+        round(Cylinder, 0.140, 0.006, PALE_BLUE).at(0.0, 0.036, 0.0),
+        round(Cylinder, 0.014, 0.080, PINK)
+            .rotated(turn_z(18.0))
+            .at(-0.040, 0.060, 0.0),
+        // A paper umbrella.
+        round(Cylinder, 0.006, 0.070, CREAM)
+            .rotated(turn_z(-14.0))
+            .at(0.022, 0.055, 0.010),
+        round(Cone, 0.094, 0.036, ORANGE)
+            .rotated(turn_z(-14.0))
+            .at(0.031, 0.073, 0.010),
+        round(Sphere, 0.012, 0.012, YELLOW).at(0.035, 0.093, 0.010),
+    ];
+    parts.extend(face(0.004, 0.081, 0.083, 1.6));
+    parts
+}
+
+fn six_pack() -> Vec<Part> {
+    let mut parts = vec![
+        part(RoundedCuboid { radius: 0.006 }, [0.270, 0.080, 0.180], RED).at(0.0, -0.045, 0.0),
+        part(Cuboid, [0.271, 0.018, 0.181], WHITE).at(0.0, -0.045, 0.0),
+        // The handle.
+        part(Cuboid, [0.018, 0.150, 0.014], RED).at(-0.055, 0.004, 0.0),
+        part(Cuboid, [0.018, 0.150, 0.014], RED).at(0.055, 0.004, 0.0),
+        part(RoundedCuboid { radius: 0.007 }, [0.140, 0.024, 0.022], RED).at(0.0, 0.073, 0.0),
+    ];
+    for x in [-0.086, 0.0, 0.086] {
+        for z in [-0.045, 0.045] {
+            parts.push(round(Cylinder, 0.076, 0.110, SILVER).at(x, -0.005, z));
+        }
+    }
+    parts
+}
+
+fn soda_bottle() -> Vec<Part> {
+    const COLA: u32 = 0x6b3a2e;
+    vec![
+        round(Cylinder, 0.120, 0.052, COLA).at(0.0, -0.124, 0.0),
+        round(Frustum { top: 0.75 }, 0.120, 0.036, COLA).at(0.0, -0.080, 0.0),
+        round(Cylinder, 0.090, 0.050, RED).at(0.0, -0.040, 0.0),
+        round(Cylinder, 0.092, 0.012, WHITE).at(0.0, -0.040, 0.0),
+        round(Sphere, 0.116, 0.080, COLA).at(0.0, 0.014, 0.0),
+        round(Frustum { top: 0.36 }, 0.100, 0.080, COLA).at(0.0, 0.070, 0.0),
+        round(Cylinder, 0.036, 0.030, COLA).at(0.0, 0.120, 0.0),
+        round(Cylinder, 0.050, 0.026, RED).at(0.0, 0.137, 0.0),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -622,7 +1142,7 @@ mod tests {
     const MAX_TRIANGLES: usize = 1500;
 
     fn food() -> impl Iterator<Item = ItemKind> {
-        ItemKind::all().take(24)
+        ItemKind::all().take(48)
     }
 
     /// A name that `recipe` doesn't know silently gets the one-part placeholder.
