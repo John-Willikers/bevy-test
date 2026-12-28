@@ -5,11 +5,12 @@
 
 mod layout;
 mod random;
+mod recovery;
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, time::Duration};
 
 use avian3d::prelude::*;
-use bevy::prelude::*;
+use bevy::{prelude::*, time::common_conditions::on_timer};
 
 use crate::{
     core::{BOX_CAPACITY, GameStart, GameState, Item, OpenFloor, Progress},
@@ -42,6 +43,11 @@ impl Plugin for SpawningPlugin {
                     .chain()
                     .run_if(in_state(GameState::Loading))
                     .run_if(resource_exists::<Unspawned>),
+            )
+            .add_systems(
+                FixedUpdate,
+                recovery::return_lost_items
+                    .run_if(on_timer(Duration::from_secs_f32(recovery::INTERVAL))),
             );
     }
 }
@@ -126,13 +132,15 @@ fn stop_hurrying(mut time: ResMut<Time<Virtual>>) {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, time::Duration};
+    use std::collections::HashMap;
 
     use bevy::{ecs::system::RunSystemOnce, time::TimeUpdateStrategy};
 
     use super::*;
     use crate::{
-        core::{CorePlugin, Department, ITEMS_PER_KIND, ItemKind, KINDS_PER_DEPARTMENT},
+        core::{
+            Carried, CorePlugin, Department, ITEMS_PER_KIND, ItemKind, KINDS_PER_DEPARTMENT, Packed,
+        },
         models::ModelsPlugin,
         warehouse::WarehousePlugin,
     };
@@ -270,5 +278,56 @@ mod tests {
                 },
             )
             .unwrap();
+    }
+
+    #[test]
+    fn items_that_leave_the_room_come_back() {
+        let mut app = warehouse(1);
+        let mut spawn = |at: Vec3| {
+            app.world_mut()
+                .run_system_once(move |mut commands: Commands, assets: Res<ItemAssets>| {
+                    let at = Transform::from_translation(at);
+                    spawn_item(&mut commands, &assets, ItemKind(0), at)
+                })
+                .unwrap()
+        };
+        let lost = [
+            Vec3::new(3.0, -4.0, 2.0),
+            Vec3::new(25.0, 1.0, 0.0),
+            Vec3::new(0.0, 9.0, -8.0),
+            Vec3::new(0.0, 2.0, 15.5),
+        ]
+        .map(&mut spawn);
+        let inside = Vec3::new(5.0, 0.07, 8.0);
+        let (kept, asleep) = (spawn(inside), spawn(Vec3::new(-21.0, 0.5, 0.0)));
+        let held = [Vec3::NEG_Y * 5.0, Vec3::NEG_Y * 6.0].map(&mut spawn);
+        app.world_mut().entity_mut(asleep).insert(Sleeping);
+        // The same as in the basket and in a box.
+        app.world_mut()
+            .entity_mut(held[0])
+            .insert((Carried, RigidBodyDisabled));
+        app.world_mut().entity_mut(held[1]).insert((
+            Packed {
+                packing_box: Entity::PLACEHOLDER,
+            },
+            RigidBodyDisabled,
+        ));
+
+        for _ in 0..(6.0 * FPS) as usize {
+            app.update();
+        }
+        let at = |entity| app.world().get::<Transform>(entity).unwrap().translation;
+        let floor = app.world().resource::<OpenFloor>();
+        for item in lost.into_iter().chain([asleep]) {
+            let at = at(item);
+            // It may roll a little after its fall.
+            let near = floor
+                .areas
+                .iter()
+                .any(|area| area.inflate(0.5).contains(at.xz()));
+            assert!(near && (0.0..0.3).contains(&at.y), "an item is at {at}");
+        }
+        assert!(at(kept).distance(inside) < 0.1);
+        assert_eq!(held.map(|item| at(item).y), [-5.0, -6.0]);
     }
 }
