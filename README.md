@@ -27,6 +27,9 @@ even in dev builds; physics is too slow otherwise. Later builds take seconds.
 | W A S D | Walk |
 | Shift | Run |
 | Space | Hop |
+| Left click (hold) | Pick up items |
+| Mouse wheel | Select an item in the basket |
+| Q | Drop the selected item |
 | Tab (hold) | Show progress by department |
 | Esc | Pause or resume |
 
@@ -54,6 +57,8 @@ Areas only talk to each other through the types and messages in `src/core.rs`.
 - `src/models.rs`: turns recipes into meshes and spawns items; the recipes are
   in `src/models/food.rs` and `src/models/household.rs`
 - `src/gallery.rs`: the debug view behind `--gallery`
+- `src/carry.rs`: finding what the player looks at, picking up and dropping
+  items (left click, Q) and the basket (mouse wheel)
 - `src/player.rs`: walking, looking around and pushing loose items aside
 - `src/ui.rs`: the menus and the in-game display; `src/ui/style.rs` has the
   shared panels, labels and buttons
