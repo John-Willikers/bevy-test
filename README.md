@@ -2,7 +2,7 @@
 
 A cozy 3D warehouse tidy-up game, made with [Bevy](https://bevy.org) 0.20 and
 [Avian](https://github.com/avianphysics/avian) physics. It is at an early
-stage: for now it drops one placeholder of each of the 96 items on a floor.
+stage: for now you can walk around one placeholder of each of the 96 items.
 
 ## Run it
 
@@ -17,6 +17,15 @@ cargo test            # run the tests
 
 The first build takes several minutes, because the dependencies are optimised
 even in dev builds; physics is too slow otherwise. Later builds take seconds.
+
+### Controls
+
+| Key | Action |
+|---|---|
+| Mouse | Look around |
+| W A S D | Walk |
+| Shift | Run |
+| Space | Hop |
 
 ### From Vibe IDE
 
@@ -41,4 +50,5 @@ Areas only talk to each other through the types and messages in `src/core.rs`.
 - `src/catalogue.rs`: the 96 item kinds, 12 for each of the 8 departments
 - `src/models.rs`: turns recipes into meshes and spawns items; the recipes are
   in `src/models/food.rs` and `src/models/household.rs`
+- `src/player.rs`: walking, looking around and pushing loose items aside
 - `src/test_scene.rs`: the temporary scene

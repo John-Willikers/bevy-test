@@ -24,6 +24,16 @@ const MOUSE_SENSITIVITY: f32 = 0.002;
 /// turning would spin the view.
 const MAX_PITCH: f32 = 85.0 * std::f32::consts::PI / 180.0;
 
+/// Turn off for a perfectly steady view.
+const HEAD_BOB: bool = true;
+/// How far the view moves down with each step and sideways every other step,
+/// in metres at running speed.
+const BOB_SIZE: Vec2 = Vec2::new(0.012, 0.022);
+/// Metres per step. Longer than real steps, to stay calm at high speed.
+const BOB_STEP: f32 = 1.5;
+/// How quickly the bob starts and stops; higher is quicker.
+const BOB_EASING: f32 = 8.0;
+
 /// Metres per second, before [`WalkSpeed::multiplier`].
 const WALK_SPEED: f32 = 3.0;
 const RUN_SPEED: f32 = 5.0;
@@ -64,7 +74,7 @@ impl Plugin for PlayerPlugin {
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(OnExit(GameState::Playing), stop_player)
-            .add_systems(Update, (turn_camera, lock_cursor));
+            .add_systems(Update, (place_camera, lock_cursor));
     }
 }
 
@@ -107,6 +117,7 @@ fn spawn_player(mut commands: Commands) {
         children![(
             Name::new("Player Camera"),
             PlayerCamera,
+            HeadBob::default(),
             Camera3d::default(),
             Projection::Perspective(PerspectiveProjection {
                 fov: FIELD_OF_VIEW.to_radians(),
@@ -126,11 +137,47 @@ fn look_around(mouse: Res<AccumulatedMouseMotion>, mut player: Single<&mut Playe
     }
 }
 
-fn turn_camera(
-    player: Single<&Player, Changed<Player>>,
-    mut camera: Single<&mut Transform, With<PlayerCamera>>,
+fn place_camera(
+    time: Res<Time>,
+    player: Single<&Player>,
+    camera: Single<(&mut Transform, &mut HeadBob), With<PlayerCamera>>,
 ) {
-    camera.rotation = Quat::from_euler(EulerRot::YXZ, player.yaw, player.pitch, 0.0);
+    let (mut transform, mut bob) = camera.into_inner();
+    let turn = Quat::from_rotation_y(player.yaw);
+    let mut eyes = Vec3::Y * EYE_HEIGHT;
+    if HEAD_BOB {
+        let speed = if player.grounded {
+            player.velocity.xz().length()
+        } else {
+            0.0
+        };
+        eyes += turn * bob.advance(speed, time.delta_secs()).extend(0.0);
+    }
+    transform.set_if_neq(
+        Transform::from_translation(eyes).with_rotation(turn * Quat::from_rotation_x(player.pitch)),
+    );
+}
+
+/// The gentle sway of the view while walking.
+#[derive(Component, Debug, Default)]
+struct HeadBob {
+    /// Steps taken, modulo 2: one left, one right.
+    steps: f32,
+    /// 0 at rest, 1 at running speed.
+    strength: f32,
+}
+
+impl HeadBob {
+    /// Follows a player who walks at `speed`, and returns how far the view is
+    /// off to the right and up.
+    fn advance(&mut self, speed: f32, dt: f32) -> Vec2 {
+        self.steps = (self.steps + speed * dt / BOB_STEP) % 2.0;
+        let wanted = (speed / RUN_SPEED).min(1.0);
+        self.strength.smooth_nudge(&wanted, BOB_EASING, dt);
+        let angle = self.steps * std::f32::consts::PI;
+        // Two dips for each sway, so the head traces a flat figure of eight.
+        Vec2::new(angle.sin(), -angle.sin().powi(2)) * BOB_SIZE * self.strength
+    }
 }
 
 /// Holds the cursor while playing and lets go of it in every other state.
@@ -517,6 +564,37 @@ mod tests {
         run(&mut app, 0.5, FPS);
         let velocity = player(&mut app).1.velocity;
         assert!(velocity.distance(Vec3::X * WALK_SPEED) < 0.01, "{velocity}");
+    }
+
+    #[test]
+    fn head_bob_is_subtle_and_settles() {
+        let mut app = world_with_floor(FPS);
+        let eyes = |app: &mut App| {
+            let mut query = app
+                .world_mut()
+                .query_filtered::<&Transform, With<PlayerCamera>>();
+            query.single(app.world()).unwrap().translation
+        };
+        let level = Vec3::Y * EYE_HEIGHT;
+        assert_eq!(eyes(&mut app), level);
+
+        run_at_top_speed(&mut app);
+        let mut largest = 0.0f32;
+        for _ in 0..200 {
+            let from = eyes(&mut app);
+            app.update();
+            let to = eyes(&mut app);
+            largest = largest.max(to.distance(level));
+            assert!(to.distance(from) < 0.01, "jumped from {from} to {to}");
+        }
+        assert!(largest <= BOB_SIZE.length());
+        assert_eq!(largest > 0.0, HEAD_BOB);
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        run(&mut app, 2.0, FPS);
+        assert!(eyes(&mut app).distance(level) < 1e-4);
     }
 
     #[test]
