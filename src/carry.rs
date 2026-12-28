@@ -6,7 +6,7 @@
 mod basket_view;
 mod targeting;
 
-use basket_view::BasketShake;
+pub use basket_view::BasketShake;
 
 use avian3d::{dynamics::solver::islands::WakeBody, prelude::*};
 use bevy::{
@@ -217,17 +217,15 @@ fn leave_physics(
     }
     commands
         .entity(carried.entity)
-        .insert((
-            RigidBodyDisabled,
-            ColliderDisabled,
-            LinearVelocity::ZERO,
-            AngularVelocity::ZERO,
-        ))
+        // An item from a box has them. Adding them again would make physics
+        // find its collider.
+        .insert_if_new((RigidBodyDisabled, ColliderDisabled))
+        .insert((LinearVelocity::ZERO, AngularVelocity::ZERO))
         .remove::<ChildOf>();
 }
 
 #[cfg(test)]
-mod test_support {
+pub mod test_support {
     use std::time::Duration;
 
     use avian3d::prelude::*;
@@ -244,6 +242,11 @@ mod test_support {
     /// The basket and physics without rendering: a floor, and a camera that
     /// looks along -Z. Tests set the input resources themselves.
     pub fn test_app() -> App {
+        test_app_with(|_| {})
+    }
+
+    /// The same, with more plugins.
+    pub fn test_app_with(add_plugins: impl FnOnce(&mut App)) -> App {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -268,6 +271,7 @@ mod test_support {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
             1.0 / 64.0,
         )));
+        add_plugins(&mut app);
         app.finish();
         app.cleanup();
         // The game starts in the menu.

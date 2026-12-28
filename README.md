@@ -29,7 +29,8 @@ even in dev builds; physics is too slow otherwise. Later builds take seconds.
 | Shift | Run |
 | Space | Hop |
 | E | Shop, while at the counter |
-| Left click (hold) | Pick up items |
+| Left click (hold) | Pick up items, or take them out of an open box |
+| Right click (hold) | Pack items in a box, or tape a full one |
 | Left click on a taped box | Lift it |
 | Right click with a box | Put it on its department's shelves, or on the pallet |
 | Mouse wheel | Select an item in the basket |
@@ -63,6 +64,8 @@ Areas only talk to each other through the types and messages in `src/core.rs`.
 - `src/gallery.rs`: the debug view behind `--gallery`
 - `src/carry.rs`: finding what the player looks at, picking up and dropping
   items (left click, Q) and the basket (mouse wheel)
+- `src/packing.rs`: the boxes at the station, packing and taping; the rules are
+  in `src/packing/rules.rs`, and F5 fills a box in debug builds
 - `src/shelving.rs`: lifting taped boxes, putting them on the shelves or the
   pallet, and winning; in debug builds F6 brings a full box and Shift+F6
   shelves all the others (`src/shelving/debug_key.rs`)

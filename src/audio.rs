@@ -10,6 +10,8 @@ mod synth;
 
 use bevy::{audio::AddAudioSource, prelude::*};
 
+pub use effects::star_mesh;
+
 pub struct AudioPlugin;
 
 impl Plugin for AudioPlugin {

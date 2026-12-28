@@ -165,7 +165,7 @@ fn keep_shaders_ready(mut commands: Commands, assets: Res<EffectAssets>) {
 
 /// A star of one metre across that is thickest in the middle. `inner` is the
 /// distance of the inner corners relative to the points.
-fn star_mesh(points: usize, inner: f32, depth: f32) -> Mesh {
+pub fn star_mesh(points: usize, inner: f32, depth: f32) -> Mesh {
     let corner = |index: usize| {
         let radius = if index.is_multiple_of(2) {
             0.5

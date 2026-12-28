@@ -184,38 +184,6 @@ pub fn wobble_angle(seconds: f32) -> Option<f32> {
     (left > 0.0).then(|| WOBBLE_ANGLE * left * (WOBBLE_SPEED * seconds).sin())
 }
 
-/// The small wobble of a box that can't be lifted.
-#[derive(Component, Debug, Clone, Copy)]
-pub struct Wobble {
-    place: Transform,
-    seconds: f32,
-}
-
-impl Wobble {
-    pub fn new(place: Transform) -> Self {
-        Self {
-            place,
-            seconds: 0.0,
-        }
-    }
-}
-
-pub fn wobble_boxes(
-    mut commands: Commands,
-    time: Res<Time>,
-    mut boxes: Query<(Entity, &mut Wobble, &mut Transform)>,
-) {
-    for (entity, mut wobble, mut transform) in &mut boxes {
-        wobble.seconds += time.delta_secs();
-        let angle = wobble_angle(wobble.seconds);
-        *transform = wobble.place;
-        transform.rotate_local_y(angle.unwrap_or(0.0));
-        if angle.is_none() {
-            commands.entity(entity).remove::<Wobble>();
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

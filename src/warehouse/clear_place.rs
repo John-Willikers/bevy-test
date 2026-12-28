@@ -34,7 +34,6 @@ pub struct ClearPlace<'w, 's> {
 }
 
 /// [`ClearPlace::clear`] as a system of its own.
-#[allow(dead_code)] // Used by whichever area works on the `World` directly.
 pub fn clear_place(In(place): In<Transform>, mut clearer: ClearPlace) {
     clearer.clear(&place);
 }

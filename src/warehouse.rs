@@ -17,13 +17,8 @@ use bevy::prelude::*;
 
 use crate::core::{GameState, OpenFloor, PackingStation};
 
-// For the packing and shelving areas.
-#[allow(unused_imports)]
 pub use clear_place::{ClearPlace, clear_place};
-#[allow(unused_imports)]
-pub use layout::BOX_SIZE;
-pub use layout::ROOM;
-#[allow(unused_imports)]
+pub use layout::{BOX_SIZE, ROOM};
 pub use packing_box::{
     COMPARTMENT_SIZE, PackingBoxAssets, compartment_position, spawn_packing_box,
 };

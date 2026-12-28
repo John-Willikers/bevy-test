@@ -9,14 +9,14 @@
 //! There is one box of each kind, with 12 items: it uses the box and the items
 //! that are there, wherever they are, and only makes what is missing.
 
-use avian3d::prelude::*;
 use bevy::prelude::*;
 
 use super::places::{BoxPlace, PutBox};
 use crate::{
     core::*,
     models::{ItemAssets, spawn_item},
-    warehouse::{COMPARTMENT_SIZE, PackingBoxAssets, compartment_position, spawn_packing_box},
+    packing::{MAX_BOXES, packed_place},
+    warehouse::{PackingBoxAssets, spawn_packing_box},
 };
 
 pub fn plugin(app: &mut App) {
@@ -99,11 +99,16 @@ fn empty_spot(world: &mut World, department: Department) -> Option<Entity> {
 }
 
 fn put_full_box(world: &mut World, kind: ItemKind, place: BoxPlace) {
-    let packing_box = world
+    let boxes: Vec<(Entity, Option<ItemKind>)> = world
         .query::<(Entity, &PackingBox)>()
         .iter(world)
-        .find(|(_, packing_box)| packing_box.kind == Some(kind))
-        .map(|(entity, _)| entity)
+        .map(|(entity, packing_box)| (entity, packing_box.kind))
+        .collect();
+    let box_of = |kind| boxes.iter().find(|(_, claim)| *claim == kind);
+    let packing_box = box_of(Some(kind))
+        // Never more than one box for each kind, so an empty one has to do.
+        .or_else(|| box_of(None).filter(|_| boxes.len() >= MAX_BOXES))
+        .map(|(entity, _)| *entity)
         .unwrap_or_else(|| {
             world.resource_scope(|world, assets: Mut<PackingBoxAssets>| {
                 let mut commands = world.commands();
@@ -137,23 +142,19 @@ fn fill(world: &mut World, packing_box: Entity, kind: ItemKind) {
             });
             world.flush();
             world.resource_mut::<Basket>().remove(item);
-            let fit = (COMPARTMENT_SIZE / kind.def().size).min_element().min(1.0);
-            world.entity_mut(item).remove::<Carried>().insert((
-                Packed { packing_box },
-                RigidBodyDisabled,
-                ColliderDisabled,
-                Transform::from_translation(compartment_position(index))
-                    .with_scale(Vec3::splat(fit)),
-                ChildOf(packing_box),
-            ));
+            world
+                .entity_mut(item)
+                .remove::<Carried>()
+                // First, so that the item isn't a body when it gets its parent.
+                .insert(Packed { packing_box });
+            world.flush();
+            world
+                .entity_mut(item)
+                .insert((ChildOf(packing_box), packed_place(kind, index)));
             item
         })
         .collect();
 
-    world
-        .resource_mut::<Progress>()
-        .department_mut(kind.department())
-        .items_packed += added.len();
     if let Some(mut packing_box) = world.get_mut::<PackingBox>(packing_box) {
         packing_box.kind = Some(kind);
         packing_box.items.extend(added);
