@@ -3,6 +3,7 @@
 // Systems ask for everything they need as parameters.
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
+mod closing;
 mod handling;
 mod motion;
 mod rules;
@@ -12,7 +13,14 @@ mod supply;
 use avian3d::{dynamics::solver::islands::WakeBody, prelude::*};
 use bevy::prelude::*;
 
-use crate::core::Packed;
+use crate::{
+    core::{BOX_CAPACITY, ItemKind, Packed, PackingBox},
+    warehouse::{PackingBoxAssets, spawn_packing_box},
+};
+
+// Set `BoxSupply::paused` while boxes are being replaced.
+#[allow(unused_imports)] // For saving.
+pub use supply::BoxSupply;
 
 pub struct PackingPlugin;
 
@@ -23,9 +31,45 @@ impl Plugin for PackingPlugin {
             handling::plugin,
             motion::plugin,
             sparkle::plugin,
+            closing::plugin,
         ))
         .add_observer(leave_physics);
     }
+}
+
+/// Creates a box in the state it was saved in, without animations or
+/// messages. It gets its lid and tape by itself, and [`Progress`] counts its
+/// items. The caller creates the items with `spawn_item`, all of this kind and
+/// at most [`BOX_CAPACITY`], and puts the box in its slot or spot, if any.
+///
+/// [`Progress`]: crate::core::Progress
+#[allow(dead_code)] // For saving.
+pub fn restore_packing_box(
+    commands: &mut Commands,
+    assets: &PackingBoxAssets,
+    transform: Transform,
+    kind: Option<ItemKind>,
+    items: &[Entity],
+    taped: bool,
+) -> Entity {
+    debug_assert!(items.len() <= BOX_CAPACITY && (items.is_empty() || kind.is_some()));
+    let packing_box = spawn_packing_box(commands, assets, transform);
+    commands.entity(packing_box).insert(PackingBox {
+        // An empty box has no claim, and only a full one can be taped.
+        kind: kind.filter(|_| !items.is_empty()),
+        items: items.to_vec(),
+        taped: taped && items.len() == BOX_CAPACITY,
+    });
+    if let Some(kind) = kind {
+        for (index, &item) in items.iter().enumerate() {
+            commands.entity(item).insert((
+                Packed { packing_box },
+                ChildOf(packing_box),
+                motion::packed_place(kind, index),
+            ));
+        }
+    }
+    packing_box
 }
 
 /// Items can also get in a box straight from the floor.

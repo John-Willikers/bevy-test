@@ -8,7 +8,7 @@ use crate::{
     warehouse::{COMPARTMENT_SIZE, compartment_position},
 };
 
-const HOP_TIME: f32 = 0.35;
+pub const HOP_TIME: f32 = 0.35;
 /// How high a hop curves above a straight line, in metres.
 const HOP_HEIGHT: f32 = 0.22;
 

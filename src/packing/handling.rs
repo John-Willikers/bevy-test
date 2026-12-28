@@ -1,9 +1,10 @@
-//! What the mouse does with a box at the station: the right button packs, and
-//! the left one takes items back.
+//! What the mouse does with a box at the station: the right button packs and
+//! tapes, and the left one takes items back.
 
 use bevy::{ecs::system::SystemParam, prelude::*};
 
 use super::{
+    closing::Lid,
     motion::{Hop, Wobble, packed_place},
     rules,
 };
@@ -42,10 +43,10 @@ type BoxData = (
 
 /// Moves items into boxes.
 #[derive(SystemParam)]
-struct Packer<'w, 's> {
-    commands: Commands<'w, 's>,
-    basket: ResMut<'w, Basket>,
-    boxes: Query<'w, 's, BoxData>,
+pub struct Packer<'w, 's> {
+    pub commands: Commands<'w, 's>,
+    pub basket: ResMut<'w, Basket>,
+    pub boxes: Query<'w, 's, BoxData>,
     items: Query<'w, 's, (&'static Item, &'static GlobalTransform)>,
     packed: MessageWriter<'w, ItemPacked>,
     filled: MessageWriter<'w, BoxFilled>,
@@ -53,11 +54,11 @@ struct Packer<'w, 's> {
 }
 
 impl Packer<'_, '_> {
-    fn get(&self, packing_box: Entity) -> Option<&PackingBox> {
+    pub fn get(&self, packing_box: Entity) -> Option<&PackingBox> {
         self.boxes.get(packing_box).ok().map(|(_, it, ..)| it)
     }
 
-    fn has_other_box(&self, kind: ItemKind, this: Entity) -> bool {
+    pub fn has_other_box(&self, kind: ItemKind, this: Entity) -> bool {
         self.boxes
             .iter()
             .any(|(entity, other, ..)| entity != this && other.kind == Some(kind))
@@ -97,7 +98,7 @@ impl Packer<'_, '_> {
     }
 
     /// Lets an accepted item hop into the box from wherever it is.
-    fn put(&mut self, packing_box: Entity, item: Entity, kind: ItemKind) {
+    pub fn put(&mut self, packing_box: Entity, item: Entity, kind: ItemKind) {
         let Ok((_, mut contents, box_at, _)) = self.boxes.get_mut(packing_box) else {
             return;
         };
@@ -146,6 +147,8 @@ enum RightPress {
         /// Seconds until the next item.
         wait: f32,
     },
+    /// Pulls tape across this full box.
+    Taping(Entity),
 }
 
 fn use_right_button(
@@ -155,6 +158,8 @@ fn use_right_button(
     buttons: Res<ButtonInput<MouseButton>>,
     look_target: Res<LookTarget>,
     mut packer: Packer,
+    mut lids: Query<(&mut Lid, &ChildOf)>,
+    mut taped: MessageWriter<BoxTaped>,
     mut press: Local<RightPress>,
 ) {
     // A press that was used on a menu, or to put down a box, does nothing.
@@ -169,11 +174,12 @@ fn use_right_button(
 
     if buttons.just_pressed(MouseButton::Right) {
         *press = RightPress::Idle;
-        if let Some((entity, packing_box)) = target
-            && !packing_box.taped
-            && !packing_box.is_full()
-            && packer.pack_from_basket(entity, true)
-        {
+        let Some((entity, packing_box)) = target else {
+            return;
+        };
+        if rules::can_tape(packing_box) {
+            *press = RightPress::Taping(entity);
+        } else if !packing_box.taped && packer.pack_from_basket(entity, true) {
             *press = RightPress::Packing { wait: HOLD_DELAY };
         }
         return;
@@ -190,6 +196,24 @@ fn use_right_button(
                 && packer.pack_from_basket(entity, false)
             {
                 *wait = HOLD_INTERVAL;
+            }
+        }
+        RightPress::Taping(packing_box) => {
+            let packing_box = *packing_box;
+            let Some(kind) = target
+                .filter(|(entity, it)| *entity == packing_box && rules::can_tape(it))
+                .and_then(|(_, it)| it.kind)
+            else {
+                return;
+            };
+            let is_done = lids
+                .iter_mut()
+                .find(|(_, parent)| parent.parent() == packing_box)
+                .is_some_and(|(mut lid, _)| lid.pull_tape(time.delta_secs()));
+            if is_done && let Ok((_, mut contents, ..)) = packer.boxes.get_mut(packing_box) {
+                contents.taped = true;
+                taped.write(BoxTaped { packing_box, kind });
+                *press = RightPress::Idle;
             }
         }
     }
