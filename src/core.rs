@@ -183,6 +183,18 @@ pub struct StationSlot {
     pub packing_box: Option<Entity>,
 }
 
+/// The table below the [`StationSlot`] with this index is not in place yet:
+/// put no box there. This goes away once the table has come to rest.
+///
+/// It is on an entity of the table, not on the slot. It is there by the time
+/// the player leaves the shop, so check it in [`GameState::Playing`]; in the
+/// frame of the purchase, `open_slots` can rise before it.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
+#[reflect(Component)]
+pub struct ArrivingSection {
+    pub index: u8,
+}
+
 /// A place on the pallet for a taped box that waits to be shelved.
 #[derive(Component, Debug, Clone, Copy, Reflect)]
 #[reflect(Component)]
