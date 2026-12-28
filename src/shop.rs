@@ -1,8 +1,15 @@
 //! Earning coins and buying upgrades at the shop counter.
 
+mod upgrades;
+
 use bevy::prelude::*;
 
 use crate::core::*;
+use upgrades::{Refusal, buy};
+
+// For loading a save.
+#[allow(unused_imports)]
+pub use upgrades::apply_upgrades;
 
 pub const COINS_PER_BOX: u32 = 10;
 pub const COINS_PER_DEPARTMENT: u32 = 50;
@@ -12,7 +19,8 @@ pub struct ShopPlugin;
 impl Plugin for ShopPlugin {
     fn build(&self, app: &mut App) {
         // In every state, because the last box also wins the game.
-        app.add_systems(Update, pay_for_work);
+        app.add_systems(Update, pay_for_work)
+            .add_observer(buy_upgrade);
     }
 }
 
@@ -27,6 +35,32 @@ fn pay_for_work(
     for amount in boxes.chain(departments) {
         wallet.coins = wallet.coins.saturating_add(amount);
         earned.write(CoinsEarned { amount });
+    }
+}
+
+/// The player asks for the next level of an upgrade.
+#[derive(Event, Debug, Clone, Copy)]
+struct BuyUpgrade(UpgradeKind);
+
+fn buy_upgrade(
+    order: On<BuyUpgrade>,
+    mut commands: Commands,
+    mut wallet: ResMut<Wallet>,
+    mut levels: ResMut<UpgradeLevels>,
+    mut bought: MessageWriter<UpgradeBought>,
+    mut refused: MessageWriter<PurchaseRefused>,
+) {
+    let kind = order.0;
+    match buy(kind, &mut wallet, &mut levels) {
+        Ok(()) => {
+            commands.run_system_cached(apply_upgrades);
+            bought.write(UpgradeBought { kind });
+        }
+        Err(Refusal::TooExpensive) => {
+            refused.write_default();
+        }
+        // The shop has nothing left to sell here.
+        Err(Refusal::MaxedOut) => {}
     }
 }
 
@@ -86,5 +120,25 @@ mod tests {
         }
         app.update();
         assert_eq!(coins(&app), 1360);
+    }
+
+    #[test]
+    fn a_purchase_works_right_away_and_a_refused_one_changes_nothing() {
+        let mut app = shop();
+        app.world_mut().resource_mut::<Wallet>().coins = 50;
+        app.world_mut().trigger(BuyUpgrade(UpgradeKind::Station));
+        app.world_mut().flush();
+        assert_eq!(coins(&app), 30);
+        assert_eq!(app.world().resource::<PackingStation>().open_slots, 4);
+        let bought = app.world().resource::<Messages<UpgradeBought>>();
+        assert_eq!(bought.len(), 1);
+
+        app.world_mut().trigger(BuyUpgrade(UpgradeKind::Station));
+        app.world_mut().flush();
+        assert_eq!(coins(&app), 30);
+        assert_eq!(app.world().resource::<PackingStation>().open_slots, 4);
+        assert_eq!(app.world().resource::<Messages<UpgradeBought>>().len(), 1);
+        let refused = app.world().resource::<Messages<PurchaseRefused>>();
+        assert_eq!(refused.len(), 1);
     }
 }
