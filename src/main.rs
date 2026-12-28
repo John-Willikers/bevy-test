@@ -1,0 +1,49 @@
+use avian3d::prelude::*;
+use bevy::prelude::*;
+
+mod audio;
+mod carry;
+mod catalogue;
+mod core;
+mod dev_tools;
+mod models;
+mod packing;
+mod player;
+mod save;
+mod shelving;
+mod shop;
+mod spawning;
+mod test_scene;
+mod ui;
+mod warehouse;
+
+fn main() -> AppExit {
+    App::new()
+        .add_plugins(DefaultPlugins.set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "Warehouse Tidy-Up".into(),
+                ..default()
+            }),
+            ..default()
+        }))
+        .add_plugins((
+            PhysicsPlugins::default(),
+            dev_tools::DevToolsPlugin,
+            core::CorePlugin,
+            models::ModelsPlugin,
+            test_scene::TestScenePlugin,
+        ))
+        .add_plugins((
+            warehouse::WarehousePlugin,
+            player::PlayerPlugin,
+            spawning::SpawningPlugin,
+            carry::CarryPlugin,
+            packing::PackingPlugin,
+            shop::ShopPlugin,
+            shelving::ShelvingPlugin,
+            ui::UiPlugin,
+            audio::AudioPlugin,
+            save::SavePlugin,
+        ))
+        .run()
+}

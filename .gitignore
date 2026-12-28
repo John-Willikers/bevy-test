@@ -1,0 +1,5 @@
+/target
+/dist
+# Claude Code's worktrees and local settings
+/.claude/worktrees/
+/.claude/settings.local.json
