@@ -553,3 +553,120 @@ fn without_a_save_continuing_leads_back_to_the_menu() {
     finish_loading(&mut app);
     assert_eq!(item_places(&mut app).len(), 1152);
 }
+
+fn status(app: &App) -> SaveStatus {
+    *app.world().resource::<SaveStatus>()
+}
+
+#[test]
+fn a_damaged_save_is_kept_and_a_new_game_can_start() {
+    let good = example().to_json().unwrap();
+    let mut broken = example();
+    broken.loose_items.pop();
+    let contents = [
+        String::new(),
+        "soup".into(),
+        good[..good.len() / 2].into(),
+        good.replacen("\"version\":1", "\"version\":99", 1),
+        broken.to_json().unwrap(),
+    ];
+    let folder = TestFolder::new();
+    for (index, content) in contents.iter().enumerate() {
+        fs::write(folder.file(), content).unwrap();
+        let app = start(&folder.0);
+        assert_eq!(status(&app), SaveStatus::Damaged);
+        drop(app);
+        let backup = folder.0.join(format!("save-damaged-{}.json", index + 1));
+        assert_eq!(&fs::read_to_string(backup).unwrap(), content);
+        assert!(!folder.file().exists());
+        // Next time, it is simply a fresh start.
+        assert_eq!(status(&start(&folder.0)), SaveStatus::None);
+    }
+
+    let mut app = start(&folder.0);
+    enter(&mut app, GameState::Loading);
+    finish_loading(&mut app);
+    quit(app, &folder);
+    assert_eq!(status(&start(&folder.0)), SaveStatus::Ready);
+    // The five backups are still there, and nothing unfinished.
+    assert_eq!(folder.files().len(), 6);
+}
+
+/// Here a folder has the name of the file, which can't be read either.
+#[test]
+fn whatever_is_in_the_way_never_crashes_the_game() {
+    let folder = TestFolder::new();
+    fs::create_dir(folder.file()).unwrap();
+    let app = start(&folder.0);
+    assert_eq!(status(&app), SaveStatus::Damaged);
+    drop(app);
+
+    // The folder for the save is a file itself, so nothing can be saved.
+    let blocked = folder.0.join("blocked");
+    fs::write(&blocked, "").unwrap();
+    let mut app = start(&blocked);
+    enter(&mut app, GameState::Loading);
+    finish_loading(&mut app);
+    app.world_mut().write_message(AppExit::Success);
+    app.update();
+    assert_eq!(fs::read_to_string(&blocked).unwrap(), "");
+}
+
+/// Quits in the frame of the key press, and some frames later. A file with a
+/// missing or doubled item would be refused.
+#[cfg(debug_assertions)]
+#[test]
+fn items_on_their_way_are_saved_exactly_once() {
+    let json = example().to_json().unwrap();
+    // F5 lets the missing items hop into a box, and Q drops one.
+    for (key, packed, in_basket) in [(KeyCode::F5, 72, 24), (KeyCode::KeyQ, 65, 23)] {
+        for frames in [0, 1, 10] {
+            let folder = TestFolder::with_save(json.as_bytes());
+            let mut app = continue_game(&folder);
+            // With a box in the arms, the basket is put away.
+            app.world_mut().resource_mut::<CarriedBox>().0 = None;
+            let slot = find_slot(&mut app, 1);
+            let mut boxes = app.world_mut().query::<(Entity, &PackingBox)>();
+            let carried = boxes
+                .iter(app.world())
+                .find(|(_, it)| it.kind == Some(ItemKind(20)))
+                .unwrap()
+                .0;
+            // The supply may have put a box there already.
+            if let Some(other) = app
+                .world_mut()
+                .get_mut::<StationSlot>(slot)
+                .unwrap()
+                .packing_box
+                .take()
+            {
+                app.world_mut().despawn(other);
+            }
+            put(&mut app, carried, BoxPlace::At(slot));
+
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(key);
+            for _ in 0..frames {
+                app.update();
+                app.world_mut()
+                    .resource_mut::<ButtonInput<KeyCode>>()
+                    .clear();
+            }
+            let saved = quit(app, &folder);
+            assert_eq!(saved.basket.items.len(), in_basket);
+            let in_boxes: usize = saved.boxes.iter().map(|it| it.items).sum();
+            assert_eq!(in_boxes, packed, "{key:?} after {frames} frames");
+        }
+    }
+}
+
+#[cfg(debug_assertions)]
+fn find_slot(app: &mut App, index: u8) -> Entity {
+    let mut slots = app.world_mut().query::<(Entity, &StationSlot)>();
+    slots
+        .iter(app.world())
+        .find(|(_, slot)| slot.index == index)
+        .unwrap()
+        .0
+}
