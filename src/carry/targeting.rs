@@ -1,4 +1,4 @@
-//! Finds what the player looks at, and outlines loose items.
+//! Finds what the player looks at, and highlights loose items.
 
 use avian3d::prelude::*;
 use bevy::{
@@ -21,7 +21,7 @@ pub struct TargetingPlugin;
 
 impl Plugin for TargetingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_outline)
+        app.add_systems(Startup, spawn_highlight)
             .add_systems(
                 Update,
                 update_look_target
@@ -31,7 +31,7 @@ impl Plugin for TargetingPlugin {
             .add_systems(OnExit(GameState::Playing), clear_look_target)
             .add_systems(
                 PostUpdate,
-                outline_item
+                highlight_item
                     .before(TransformSystems::Propagate)
                     .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
             );
@@ -179,55 +179,76 @@ impl Targets<'_, '_> {
     }
 }
 
-/// A slightly larger copy of the item, of which only the inside is drawn, so
-/// it shows as a rim around it. One is enough: it moves to the item in view.
-#[derive(Component)]
-struct ItemOutline;
-
-fn spawn_outline(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
-    commands.spawn((
-        Name::new("Item Outline"),
-        ItemOutline,
-        Mesh3d::default(),
-        // The glow, unlike the base colour, isn't tinted by vertex colours.
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::BLACK,
-            emissive: LinearRgba::rgb(1.6, 1.3, 0.55),
-            reflectance: 0.0,
-            cull_mode: Some(Face::Front),
-            ..default()
-        })),
-        Transform::default(),
-        Visibility::Hidden,
-        NotShadowCaster,
-        NotShadowReceiver,
-        NoFrustumCulling,
-    ));
+/// A copy of the item in view that makes it stand out. One of each is enough:
+/// they move to whatever item the player looks at.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum Highlight {
+    /// Slightly larger, with only its inside drawn, so it shows as an outline.
+    Rim,
+    /// Brightens the item itself.
+    Glow,
 }
 
-fn outline_item(
+fn spawn_highlight(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
+    // Emitted light, unlike the base colour, isn't tinted by vertex colours.
+    let black = StandardMaterial {
+        base_color: Color::BLACK,
+        reflectance: 0.0,
+        ..default()
+    };
+    let rim = StandardMaterial {
+        emissive: LinearRgba::rgb(4.0, 3.0, 1.0),
+        cull_mode: Some(Face::Front),
+        ..black.clone()
+    };
+    let glow = StandardMaterial {
+        emissive: LinearRgba::rgb(0.16, 0.14, 0.09),
+        alpha_mode: AlphaMode::Add,
+        ..black
+    };
+    for (name, highlight, material) in [
+        ("Item Rim", Highlight::Rim, rim),
+        ("Item Glow", Highlight::Glow, glow),
+    ] {
+        commands.spawn((
+            Name::new(name),
+            highlight,
+            Mesh3d::default(),
+            MeshMaterial3d(materials.add(material)),
+            Transform::default(),
+            Visibility::Hidden,
+            NotShadowCaster,
+            NotShadowReceiver,
+            NoFrustumCulling,
+        ));
+    }
+}
+
+fn highlight_item(
     look_target: Res<LookTarget>,
     camera: Single<&GlobalTransform, With<PlayerCamera>>,
-    items: Query<(&Item, &GlobalTransform, &Mesh3d), Without<ItemOutline>>,
-    outline: Single<(&mut Mesh3d, &mut Transform, &mut Visibility), With<ItemOutline>>,
+    items: Query<(&Item, &Transform, &Mesh3d), Without<Highlight>>,
+    mut highlights: Query<(&Highlight, &mut Mesh3d, &mut Transform, &mut Visibility)>,
 ) {
-    let (mut mesh, mut transform, mut visibility) = outline.into_inner();
-    let LookTarget::Item(entity) = *look_target else {
-        visibility.set_if_neq(Visibility::Hidden);
-        return;
+    let item = match *look_target {
+        LookTarget::Item(entity) => items.get(entity).ok(),
+        _ => None,
     };
-    let Ok((item, item_transform, item_mesh)) = items.get(entity) else {
-        visibility.set_if_neq(Visibility::Hidden);
-        return;
-    };
-
-    let item_transform = item_transform.compute_transform();
-    let distance = camera.translation().distance(item_transform.translation);
-    // About equally thick on screen at any distance.
-    let rim = (0.004 * distance).clamp(0.004, 0.014);
-    mesh.set_if_neq(item_mesh.clone());
-    *transform = item_transform.with_scale(Vec3::ONE + 2.0 * rim / item.kind.def().size);
-    visibility.set_if_neq(Visibility::Inherited);
+    for (highlight, mut mesh, mut transform, mut visibility) in &mut highlights {
+        let Some((item, item_transform, item_mesh)) = item else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        let distance = camera.translation().distance(item_transform.translation);
+        let margin = match highlight {
+            // About equally thick on screen at any distance.
+            Highlight::Rim => (0.005 * distance).clamp(0.005, 0.016),
+            Highlight::Glow => 0.0005,
+        };
+        mesh.set_if_neq(item_mesh.clone());
+        *transform = item_transform.with_scale(Vec3::ONE + 2.0 * margin / item.kind.def().size);
+        visibility.set_if_neq(Visibility::Inherited);
+    }
 }
 
 #[cfg(test)]
