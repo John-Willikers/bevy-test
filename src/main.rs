@@ -15,7 +15,6 @@ mod save;
 mod shelving;
 mod shop;
 mod spawning;
-mod test_scene;
 mod ui;
 mod warehouse;
 
@@ -38,7 +37,6 @@ fn main() -> AppExit {
             dev_tools::DevToolsPlugin,
             core::CorePlugin,
             models::ModelsPlugin,
-            test_scene::TestScenePlugin,
         ))
         .add_plugins((
             warehouse::WarehousePlugin,

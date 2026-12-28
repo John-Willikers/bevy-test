@@ -12,7 +12,7 @@ use crate::core::{GameState, PlayerCamera, WalkSpeed};
 
 /// Where the player stands at the start, looking towards -Z: in front of the
 /// middle of the room.
-const START: Vec3 = Vec3::new(0.0, 0.0, 5.0);
+pub const START: Vec3 = Vec3::new(0.0, 0.0, 5.0);
 const EYE_HEIGHT: f32 = 1.6;
 const HEIGHT: f32 = 1.75;
 const RADIUS: f32 = 0.3;

@@ -2,7 +2,7 @@
 
 A cozy 3D warehouse tidy-up game, made with [Bevy](https://bevy.org) 0.20 and
 [Avian](https://github.com/avianphysics/avian) physics. It is at an early
-stage: for now you can walk around a warehouse with one of each of the 96 items.
+stage: for now you can walk around a warehouse with 1,152 items on the floor.
 
 ## Run it
 
@@ -12,6 +12,7 @@ You need [Rust](https://rustup.rs) 1.97.1 or newer and, on Linux, Bevy's
 ```sh
 cargo run             # play
 cargo run --release   # play with full optimisation
+cargo run -- --seed 42 # repeat a layout; the log shows the seed of each mess
 cargo test            # run the tests
 ```
 
@@ -57,7 +58,8 @@ Areas only talk to each other through the types and messages in `src/core.rs`.
   shared panels, labels and buttons
 - `src/warehouse.rs`: the room and everything that stands in it; the sizes and
   places are in `src/warehouse/layout.rs`
-- `src/test_scene.rs`: the temporary scene
+- `src/spawning.rs`: makes the mess while the game loads; the places of the
+  items are decided in `src/spawning/layout.rs`
 - `src/audio.rs`: sounds, music and celebration effects, all made in code; in
   debug builds the number row sends the messages that set them off
   (`src/audio/debug_keys.rs`)
