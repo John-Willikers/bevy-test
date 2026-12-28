@@ -19,6 +19,7 @@ use crate::core::{GameState, OpenFloor, PackingStation};
 // For the packing and shelving areas.
 #[allow(unused_imports)]
 pub use layout::BOX_SIZE;
+pub use layout::ROOM;
 #[allow(unused_imports)]
 pub use packing_box::{
     COMPARTMENT_SIZE, PackingBoxAssets, compartment_position, spawn_packing_box,

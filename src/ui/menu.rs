@@ -41,7 +41,7 @@ fn spawn_main_menu(mut commands: Commands) {
                 (
                     Name::new("Play"),
                     style::button("Play"),
-                    observe(enter_playing)
+                    observe(start_game)
                 ),
                 (Name::new("Quit"), style::button("Quit"), observe(quit)),
             ],
@@ -69,7 +69,11 @@ fn spawn_pause_menu(mut commands: Commands) {
     ));
 }
 
-/// Reacts to a button that starts or continues playing.
+fn start_game(_: On<Activate>, mut next: ResMut<NextState<GameState>>) {
+    next.set(GameState::Loading);
+}
+
+/// Reacts to a button that continues playing.
 pub fn enter_playing(_: On<Activate>, mut next: ResMut<NextState<GameState>>) {
     next.set(GameState::Playing);
 }
@@ -91,7 +95,7 @@ fn toggle_pause(
     match state.get() {
         GameState::Playing => next.set(GameState::Paused),
         GameState::Paused => next.set(GameState::Playing),
-        GameState::Menu | GameState::Shopping | GameState::Won => {}
+        GameState::Menu | GameState::Loading | GameState::Shopping | GameState::Won => {}
     }
 }
 
@@ -241,7 +245,7 @@ mod tests {
         let mut app = playing();
         enter(&mut app, GameState::Menu);
         click(&mut app, "Play");
-        assert_eq!(state(&app), GameState::Playing);
+        assert_eq!(state(&app), GameState::Loading);
         assert!(named(&mut app, "Main Menu").is_none());
     }
 

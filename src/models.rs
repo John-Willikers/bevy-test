@@ -366,6 +366,12 @@ pub fn spawn_item(
             assets.collider(kind),
             // Slows rolling items down, so they come to rest soon.
             AngularDamping(1.0),
+            // Items are small, so the ones in a heap keep rocking a little
+            // faster than the default allows. They would never sleep.
+            SleepThreshold {
+                angular: 1.0,
+                ..default()
+            },
         ))
         .id()
 }

@@ -26,6 +26,7 @@ pub struct CorePlugin;
 impl Plugin for CorePlugin {
     fn build(&self, app: &mut App) {
         app.init_state::<GameState>()
+            .init_resource::<GameStart>()
             .init_resource::<Basket>()
             .init_resource::<CarriedBox>()
             .init_resource::<Progress>()
@@ -53,10 +54,27 @@ impl Plugin for CorePlugin {
 pub enum GameState {
     #[default]
     Menu,
+    /// Items are put on the floor, as [`GameStart`] says, behind a cover.
+    /// Leads to `Playing` once that is done.
+    Loading,
     Playing,
     Shopping,
     Paused,
     Won,
+}
+
+/// What [`GameState::Loading`] puts on the floor. Set it before entering the
+/// state.
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq, Reflect)]
+#[reflect(Resource)]
+pub enum GameStart {
+    /// The spawning area makes a random mess, sets the totals in [`Progress`]
+    /// and enters `Playing` when the items have settled.
+    #[default]
+    NewMess,
+    /// Whoever sets this puts the items back, restores the progress and
+    /// enters `Playing`. The spawning area only keeps the cover up.
+    SavedGame,
 }
 
 // ---------------------------------------------------------------------------
