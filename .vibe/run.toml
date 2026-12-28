@@ -1,0 +1,36 @@
+# What Vibe IDE's Run button can build and run in this repo: one
+# [[target]] table per target. Keys: name, module ("command", "cargo", or a
+# plugin's module), run_on ("server", "client" or "host"), image, setup,
+# build, run, ports, env, artifacts, args; the cargo module takes package,
+# bin, triple, profile and features; a plugin module takes its own
+# parameters (see docs/plugins.md, "[[run_module]]").
+#
+# Add a target by copying a table and giving it a new name, e.g. one per
+# scene for a Unity project:
+#
+#   [[target]]
+#   name = "play-menu"
+#   module = "unity-play"
+#   scene = "Assets/Scenes/Menu.unity"
+#
+# Commit this file with the project.
+
+[[target]]
+name = "dev"
+module = "bevy-dev"
+
+[[target]]
+name = "run"
+module = "bevy-run"
+
+[[target]]
+name = "build"
+module = "bevy-build"
+
+[[target]]
+name = "web"
+module = "bevy-web"
+
+[[target]]
+name = "dev-setup"
+module = "bevy-dev-setup"
