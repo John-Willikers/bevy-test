@@ -10,7 +10,7 @@ use upgrades::{Refusal, buy};
 
 // For loading a save.
 #[allow(unused_imports)]
-pub use upgrades::apply_upgrades;
+pub use upgrades::{Effect, Upgrade, apply_upgrades};
 
 pub const COINS_PER_BOX: u32 = 10;
 pub const COINS_PER_DEPARTMENT: u32 = 50;

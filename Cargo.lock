@@ -510,6 +510,8 @@ dependencies = [
  "avian3d",
  "bevy",
  "bevy_brp_extras",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
