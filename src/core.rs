@@ -31,6 +31,7 @@ impl Plugin for CorePlugin {
             .init_resource::<UpgradeLevels>()
             .init_resource::<PackingStation>()
             .init_resource::<WalkSpeed>()
+            .init_resource::<LookTarget>()
             .add_message::<ItemPickedUp>()
             .add_message::<ItemPacked>()
             .add_message::<ItemRejected>()
@@ -226,6 +227,35 @@ impl Default for Basket {
         }
     }
 }
+
+/// What the player looks at, within reach. `carry.rs` updates it in `Update`,
+/// in [`UpdateLookTarget`], while [`GameState::Playing`]; otherwise it is
+/// `Nothing`.
+///
+/// Boxes and places need a collider to be found, on themselves or on a child.
+/// A [`Sensor`](avian3d::prelude::Sensor) will do for a place. While
+/// [`CarriedBox`] is set, the player looks through loose items.
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq, Reflect)]
+#[reflect(Resource)]
+pub enum LookTarget {
+    #[default]
+    Nothing,
+    /// A loose item.
+    Item(Entity),
+    /// A [`PackingBox`], also when the player looks at an item in it or at the
+    /// place it stands in.
+    Box(Entity),
+    /// An empty [`StationSlot`] that is in use.
+    StationSlot(Entity),
+    /// An empty [`PalletSpot`].
+    PalletSpot(Entity),
+    /// An empty [`BoxSpot`].
+    BoxSpot(Entity),
+}
+
+/// Systems that read [`LookTarget`] run after this set.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct UpdateLookTarget;
 
 /// The taped box in the player's arms, if any.
 #[derive(Resource, Debug, Default, Clone, Copy, Reflect)]
