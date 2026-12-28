@@ -8,6 +8,7 @@ mod lettering;
 mod packing_box;
 mod props;
 mod room;
+mod shelves;
 mod shop_counter;
 mod station;
 
@@ -36,6 +37,7 @@ impl Plugin for WarehousePlugin {
                     station::spawn_station,
                     station::spawn_pallet,
                     shop_counter::spawn_shop_counter,
+                    shelves::spawn_shelves,
                 ),
             )
             .add_systems(

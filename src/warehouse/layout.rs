@@ -1,7 +1,11 @@
 //! Where everything stands. The floor is at y = 0 and its centre is the
 //! origin; -Z is north. The loading door is in the south wall.
 
+use std::f32::consts::{FRAC_PI_2, PI};
+
 use bevy::prelude::*;
+
+use crate::core::Department;
 
 /// Inside width, height and depth of the room.
 pub const ROOM: Vec3 = Vec3::new(40.0, 6.0, 30.0);
@@ -36,6 +40,13 @@ pub const COUNTER: Vec2 = Vec2::new(-7.6, -3.5);
 pub const COUNTER_SIZE: Vec2 = Vec2::new(2.2, 0.7);
 pub const COUNTER_YAW: f32 = 0.96;
 
+/// Width and depth of the floor in front of, and below, a department's
+/// shelves. The areas stand against the walls.
+pub const AREA_SIZE: Vec2 = Vec2::new(3.4, 1.7);
+pub const SHELVES_PER_AREA: u8 = 2;
+pub const SHELF_SIZE: Vec3 = Vec3::new(1.2, 2.4, 0.46);
+pub const SHELF_LEVELS: u8 = 6;
+
 /// The corners that hold a potted plant.
 pub const PLANTS: [Vec2; 4] = [
     Vec2::new(-19.3, -14.3),
@@ -69,4 +80,42 @@ pub fn station_slot(index: u8) -> Transform {
         height,
         STATION.y + side * STATION_SECTION.y,
     )
+}
+
+/// The middle of a department's area, at the wall, with +Z into the room.
+/// Clockwise from the left of the loading door, in catalogue order.
+pub fn department_area(department: Department) -> Transform {
+    let (x, z) = (ROOM.x / 2.0, ROOM.z / 2.0);
+    let (at, yaw) = match department {
+        Department::Produce => (Vec2::new(-12.0, z), PI),
+        Department::Bakery => (Vec2::new(-x, 0.0), FRAC_PI_2),
+        Department::Pantry => (Vec2::new(-13.5, -z), 0.0),
+        Department::Drinks => (Vec2::new(-4.5, -z), 0.0),
+        Department::Kitchen => (Vec2::new(4.5, -z), 0.0),
+        Department::BathroomCleaning => (Vec2::new(13.5, -z), 0.0),
+        Department::Toys => (Vec2::new(x, 0.0), -FRAC_PI_2),
+        Department::StationeryGarden => (Vec2::new(12.0, z), PI),
+    };
+    on_floor(at).with_rotation(Quat::from_rotation_y(yaw))
+}
+
+/// Relative to [`department_area`]. Shelf 0 is on the left.
+pub fn shelf_in_area(index: u8) -> Transform {
+    /// Leaves room for the rail along the wall.
+    const FROM_WALL: f32 = 0.07;
+    const GAP: f32 = 0.06;
+
+    let x = (index as f32 - 0.5) * (SHELF_SIZE.x + GAP);
+    Transform::from_xyz(x, 0.0, FROM_WALL + SHELF_SIZE.z / 2.0)
+}
+
+/// How high the top of a shelf's board is.
+pub fn level_height(level: u8) -> f32 {
+    0.1 + 0.4 * level as f32
+}
+
+/// Where a box stands, relative to the shelf. A little in front of the
+/// middle, as the shelf has a back.
+pub fn box_spot_in_shelf(level: u8) -> Transform {
+    Transform::from_xyz(0.0, level_height(level), 0.02)
 }
