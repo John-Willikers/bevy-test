@@ -35,10 +35,15 @@ impl Plugin for CarryPlugin {
                 (select_item, drop_item, collect_items)
                     .chain()
                     .after(UpdateLookTarget)
-                    .run_if(in_state(GameState::Playing)),
+                    .run_if(in_state(GameState::Playing).and_then(hands_are_free)),
             )
             .add_observer(leave_physics);
     }
+}
+
+/// The basket is put away while the player carries a box.
+fn hands_are_free(carried_box: Res<CarriedBox>) -> bool {
+    carried_box.0.is_none()
 }
 
 /// How the current press of the collect button is going.
@@ -235,6 +240,8 @@ mod test_support {
         ))
         .init_asset::<Mesh>()
         .init_asset::<StandardMaterial>()
+        // The rendering plugins do this in the game.
+        .register_required_components::<Mesh3d, Visibility>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<AccumulatedMouseScroll>()
@@ -294,6 +301,15 @@ mod test_support {
         app.world_mut()
             .resource_mut::<ButtonInput<T>>()
             .release(input);
+        step(app, 1);
+    }
+
+    /// Turns the mouse wheel by some steps; down is negative.
+    pub fn scroll(app: &mut App, steps: f32) {
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta
+            .y = steps;
         step(app, 1);
     }
 
@@ -523,5 +539,39 @@ mod tests {
 
         assert_eq!(basket(&app).items, items[..2]);
         assert!(!app.world().entity(items[2]).contains::<Carried>());
+    }
+
+    #[test]
+    fn the_basket_is_put_away_while_a_box_is_carried() {
+        let mut app = test_app();
+        let mut items = fill(&mut app, 3);
+        app.world_mut().resource_mut::<Basket>().capacity = 12;
+        let loose = spawn_row(&mut app, 1)[0];
+        let packing_box = app.world_mut().spawn(PackingBox::default()).id();
+        let visibility = |app: &App, item| *app.world().get::<Visibility>(item).unwrap();
+        assert_eq!(visibility(&app, items[0]), Visibility::Inherited);
+
+        app.world_mut().resource_mut::<CarriedBox>().0 = Some(packing_box);
+        step(&mut app, 2);
+        press(&mut app, KeyCode::KeyQ);
+        release(&mut app, KeyCode::KeyQ);
+        press(&mut app, MouseButton::Left);
+        release(&mut app, MouseButton::Left);
+        scroll(&mut app, -1.0);
+        assert_eq!(basket(&app).items, items);
+        assert_eq!(basket(&app).selected, 0);
+        for &item in &items {
+            assert_eq!(visibility(&app, item), Visibility::Hidden);
+        }
+
+        app.world_mut().resource_mut::<CarriedBox>().0 = None;
+        step(&mut app, 2);
+        press(&mut app, MouseButton::Left);
+        items.push(loose);
+        assert_eq!(basket(&app).items, items);
+        step(&mut app, 1);
+        for &item in &items {
+            assert_eq!(visibility(&app, item), Visibility::Inherited);
+        }
     }
 }

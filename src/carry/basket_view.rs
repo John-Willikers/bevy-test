@@ -3,7 +3,11 @@
 //! The view hangs close in front of the camera, so it doesn't reach into walls
 //! and shelves. Sizes in it are in units of half the height of the screen.
 
-use bevy::{camera::visibility::NoFrustumCulling, light::NotShadowCaster, prelude::*};
+use bevy::{
+    camera::visibility::{NoFrustumCulling, VisibilitySystems},
+    light::NotShadowCaster,
+    prelude::*,
+};
 
 use crate::{
     core::*,
@@ -67,9 +71,10 @@ impl Plugin for BasketViewPlugin {
             .add_systems(Startup, spawn_basket)
             .add_systems(
                 PostUpdate,
-                (fit_basket_to_capacity, move_view)
+                (fit_basket_to_capacity, move_view, show_or_hide)
                     .chain()
-                    .before(TransformSystems::Propagate),
+                    .before(TransformSystems::Propagate)
+                    .before(VisibilitySystems::VisibilityPropagate),
             )
             .add_observer(enter_view)
             .add_observer(leave_view);
@@ -106,7 +111,8 @@ fn enter_view(
 fn leave_view(carried: On<Remove<Carried>>, mut commands: Commands) {
     commands
         .entity(carried.entity)
-        .try_remove::<(Held, NotShadowCaster)>();
+        .try_remove::<(Held, NotShadowCaster)>()
+        .try_insert(Visibility::Inherited);
 }
 
 /// The grid of places for a capacity, filled from the front left.
@@ -332,6 +338,22 @@ fn move_view(
         } else {
             in_basket
         };
+    }
+}
+
+/// The basket is out of sight in the menu and while a box is carried.
+fn show_or_hide(
+    state: Res<State<GameState>>,
+    carried_box: Res<CarriedBox>,
+    mut shown: Query<&mut Visibility, Or<(With<BasketModel>, With<Carried>)>>,
+) {
+    let hidden = *state.get() == GameState::Menu || carried_box.0.is_some();
+    for mut visibility in &mut shown {
+        visibility.set_if_neq(if hidden {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
     }
 }
 
