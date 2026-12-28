@@ -8,6 +8,8 @@
 // Systems ask for everything they need as parameters.
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
+#[cfg(debug_assertions)]
+mod debug_key;
 mod ghost;
 mod motion;
 mod places;
@@ -55,6 +57,8 @@ impl Plugin for ShelvingPlugin {
             )
             // Whatever comes next, like saving, finds all boxes in place.
             .add_systems(OnExit(GameState::Playing), land_boxes);
+        #[cfg(debug_assertions)]
+        app.add_plugins(debug_key::plugin);
     }
 }
 

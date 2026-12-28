@@ -710,3 +710,117 @@ fn a_box_can_be_put_straight_into_every_kind_of_place() {
     put(&mut app, other, BoxPlace::At(shelf));
     assert_eq!(on_shelf(&app, shelf), Some(packing_box));
 }
+
+fn press_f6(app: &mut App, shift: bool) {
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.reset_all();
+    if shift {
+        keys.press(KeyCode::ShiftLeft);
+    }
+    keys.press(KeyCode::F6);
+    step(app, 3);
+}
+
+/// Checks that no kind has more than one box or 12 items.
+fn assert_no_extras(app: &mut App) {
+    let (mut items, mut boxes) = ([0; 96], [0; 96]);
+    let world = app.world_mut();
+    for item in world.query::<&Item>().iter(world) {
+        items[item.kind.0 as usize] += 1;
+    }
+    for packing_box in world.query::<&PackingBox>().iter(world) {
+        if let Some(kind) = packing_box.kind {
+            boxes[kind.0 as usize] += 1;
+            assert!(packing_box.items.len() <= BOX_CAPACITY);
+        }
+    }
+    assert!(items.iter().all(|&count| count <= 12), "{items:?}");
+    assert!(boxes.iter().all(|&count| count <= 1), "{boxes:?}");
+}
+
+#[test]
+fn the_debug_key_brings_every_box_once_and_uses_what_is_there() {
+    let mut app = test_app();
+    // Three loose baguettes, one of them in the basket, and a box with four
+    // more at the station.
+    let slot = station_slot(&mut app, 0);
+    let open = spawn_box(&mut app, 13, false);
+    let extra = {
+        let mut packing_box = app.world_mut().get_mut::<PackingBox>(open).unwrap();
+        packing_box.items.split_off(4)
+    };
+    for &item in &extra[..5] {
+        app.world_mut().despawn(item);
+    }
+    for (index, &item) in extra[5..].iter().enumerate() {
+        app.world_mut()
+            .entity_mut(item)
+            .remove::<(Packed, ChildOf, RigidBodyDisabled, ColliderDisabled)>()
+            .insert(Transform::from_xyz(index as f32, 0.3, 9.0));
+    }
+    put(&mut app, open, BoxPlace::At(slot));
+    assert!(app.world_mut().resource_mut::<Basket>().add(extra[5]));
+    app.world_mut().entity_mut(extra[5]).insert(Carried);
+    step(&mut app, 2);
+
+    for department in Department::ALL {
+        for spot in 0..12 {
+            let spot = box_spot(&mut app, department, spot / 6, spot % 6);
+            look_at(&mut app, spot);
+            press_f6(&mut app, false);
+            let carried = carried(&app).unwrap();
+            let packing_box = app.world().get::<PackingBox>(carried).unwrap();
+            assert!(packing_box.taped && packing_box.is_full());
+            assert_eq!(packing_box.department(), Some(department));
+            // Does nothing with full arms.
+            press_f6(&mut app, false);
+            assert_eq!(self::carried(&app), Some(carried));
+            assert_eq!(state(&app), GameState::Playing);
+            click(&mut app, MouseButton::Right);
+            assert_eq!(on_shelf(&app, spot), Some(carried));
+            step(&mut app, SECOND);
+        }
+        assert_no_extras(&mut app);
+    }
+    assert_eq!(state(&app), GameState::Won);
+    assert!(app.world().resource::<Basket>().items.is_empty());
+    assert_eq!(in_slot(&app, slot), None);
+    assert_eq!(app.world().get::<PackingBox>(open).unwrap().items.len(), 12);
+    let overall = app.world().resource::<Progress>().overall();
+    assert_eq!(overall.boxes_shelved, 96);
+
+    enter(&mut app, GameState::Playing);
+    step(&mut app, 2);
+    press_f6(&mut app, false);
+    press_f6(&mut app, true);
+    assert_eq!(carried(&app), None);
+    assert_no_extras(&mut app);
+}
+
+#[test]
+fn the_debug_key_with_shift_leaves_one_box_to_shelve() {
+    let mut app = test_app();
+    press_f6(&mut app, true);
+    assert_eq!(boxes_shelved(&app), 95);
+    assert_eq!(state(&app), GameState::Playing);
+    assert_no_extras(&mut app);
+    let last = carried(&app).unwrap();
+    let department = app
+        .world()
+        .get::<PackingBox>(last)
+        .unwrap()
+        .department()
+        .unwrap();
+    let spot = (0..12)
+        .map(|spot| box_spot(&mut app, department, spot / 6, spot % 6))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .find(|&spot| on_shelf(&app, spot).is_none())
+        .unwrap();
+    press_f6(&mut app, true);
+    assert_eq!(carried(&app), Some(last));
+    look_at(&mut app, spot);
+    click(&mut app, MouseButton::Right);
+    step(&mut app, SECOND);
+    assert_eq!(state(&app), GameState::Won);
+}
