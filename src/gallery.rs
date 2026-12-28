@@ -113,7 +113,7 @@ fn spawn_room(
         Name::new("Gallery Camera"),
         Camera3d::default(),
         Projection::Perspective(PerspectiveProjection {
-            fov: 0.38,
+            fov: 0.40,
             ..default()
         }),
         Transform::from_xyz(0.0, 2.05, 3.5).looking_at(Vec3::new(0.0, 0.06, 0.0), Vec3::Y),
