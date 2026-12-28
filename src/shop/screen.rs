@@ -81,7 +81,8 @@ fn spawn_prompt(mut commands: Commands) {
         Node {
             position_type: PositionType::Absolute,
             width: percent(100),
-            bottom: percent(26),
+            // Just above the basket.
+            bottom: percent(31),
             justify_content: JustifyContent::Center,
             ..default()
         },
