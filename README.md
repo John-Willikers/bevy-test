@@ -99,3 +99,8 @@ Areas only talk to each other through the types and messages in `src/core.rs`.
 - `src/audio.rs`: sounds, music and celebration effects, all made in code; in
   debug builds the number row sends the messages that set them off
   (`src/audio/debug_keys.rs`)
+
+## Random fact
+
+Wombats produce cube-shaped poo, which makes them the only animal qualified to
+stack a warehouse shelf without boxes.
