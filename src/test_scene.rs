@@ -5,7 +5,7 @@ use avian3d::prelude::*;
 use bevy::prelude::*;
 
 use crate::{
-    core::{ItemKind, KINDS_PER_DEPARTMENT, PlayerCamera},
+    core::{ItemKind, KINDS_PER_DEPARTMENT},
     models::{ItemAssets, spawn_item},
 };
 
@@ -13,7 +13,7 @@ pub struct TestScenePlugin;
 
 impl Plugin for TestScenePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (spawn_floor_and_light, spawn_camera, spawn_items));
+        app.add_systems(Startup, (spawn_floor_and_light, spawn_items));
     }
 }
 
@@ -39,15 +39,6 @@ fn spawn_floor_and_light(
             ..default()
         },
         Transform::from_xyz(3.0, 8.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
-}
-
-fn spawn_camera(mut commands: Commands) {
-    commands.spawn((
-        Name::new("Player Camera"),
-        PlayerCamera,
-        Camera3d::default(),
-        Transform::from_xyz(0.0, 3.2, 4.2).looking_at(Vec3::new(0.0, 0.0, 0.3), Vec3::Y),
     ));
 }
 
