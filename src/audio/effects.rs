@@ -263,13 +263,17 @@ impl Spawner<'_, '_, '_> {
         }
         self.room_for -= 1;
         let rotation = Quat::from_scaled_axis(self.dice.direction() * self.dice.range(0.0, 3.0));
+        let transform = Transform::from_translation(position)
+            .with_rotation(rotation)
+            .with_scale(Vec3::ZERO);
         self.commands.spawn((
             particle,
             Mesh3d(look.mesh.clone()),
             MeshMaterial3d(self.dice.pick(&look.materials).clone()),
-            Transform::from_translation(position)
-                .with_rotation(rotation)
-                .with_scale(Vec3::ZERO),
+            transform,
+            // Transforms were already propagated in this frame. Without this,
+            // the particle would show up in the middle of the room at first.
+            GlobalTransform::from(transform),
             NotShadowCaster,
         ));
     }
@@ -609,6 +613,14 @@ mod tests {
 
             let particles = positions(&mut app);
             assert!(particles.len() > 10);
+            // Nothing shows at a wrong place in the first frame.
+            let mut query = app
+                .world_mut()
+                .query_filtered::<(&Transform, &GlobalTransform), With<Particle>>();
+            for (transform, global) in query.iter(app.world()) {
+                assert_eq!(global.translation(), transform.translation);
+                assert_eq!(global.affine().matrix3, bevy::math::Mat3A::ZERO);
+            }
             for particle in particles {
                 assert!(particle.distance(place) < 0.5, "{particle}");
             }

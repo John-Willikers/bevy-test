@@ -298,7 +298,8 @@ fn tape() -> Clip {
         ratchet += TAU * (55.0 + 75.0 * progress) / RATE as f32;
         let jerks = 0.6 + 0.4 * ratchet.sin();
         let hiss = band.filter(noise.sample(), 900.0 + 1_700.0 * progress, 0.55, RATE);
-        hiss * jerks * (0.55 + 0.45 * progress) * (t / 0.03).min(1.0)
+        let fade = (t / 0.03).min((PULL - t) / 0.005).clamp(0.0, 1.0);
+        hiss * jerks * (0.55 + 0.45 * progress) * fade
     });
     let mut noise = Noise::new(37);
     let mut band = BandPass::default();

@@ -103,7 +103,8 @@ fn play_when_ready(
         if let Some(clip) = block_on(poll_once(&mut composing.0)) {
             commands.entity(entity).remove::<Composing>().insert((
                 AudioPlayer(clips.add(clip)),
-                PlaybackSettings::LOOP.with_volume(Volume::Linear(1.0)),
+                // The clip itself loops.
+                PlaybackSettings::ONCE.with_volume(Volume::Linear(1.0)),
             ));
         }
     }
@@ -196,6 +197,10 @@ mod tests {
     #[test]
     fn loops_have_no_seam() {
         for clip in loops() {
+            // Playback goes on from the end to the start.
+            let length = clip.samples.len();
+            let around: Vec<_> = clip.decoder().skip(length - 1).take(2).collect();
+            assert_eq!(around, [clip.samples[length - 1], clip.samples[0]]);
             let samples = &clip.samples;
             let biggest_step = samples
                 .windows(2)

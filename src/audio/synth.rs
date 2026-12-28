@@ -13,6 +13,10 @@ use bevy::{
 pub struct Clip {
     pub samples: Arc<[f32]>,
     pub rate: u32,
+    /// Starts over at the end, forever. Play it with `PlaybackSettings::ONCE`:
+    /// Bevy's own loop cuts the sound into pieces that are resampled one by
+    /// one, which could be heard.
+    pub loops: bool,
 }
 
 impl Clip {
@@ -42,6 +46,9 @@ impl Iterator for ClipDecoder {
     type Item = Sample;
 
     fn next(&mut self) -> Option<Sample> {
+        if self.clip.loops && self.position >= self.clip.samples.len() {
+            self.position = 0;
+        }
         let sample = self.clip.samples.get(self.position).copied();
         self.position += 1;
         sample
@@ -49,8 +56,8 @@ impl Iterator for ClipDecoder {
 }
 
 impl Source for ClipDecoder {
-    /// The format never changes. Saying so keeps the resampler from starting
-    /// over halfway, which could be heard.
+    /// `None` means that the format never changes, so the resampler never has
+    /// to start over halfway.
     fn current_span_len(&self) -> Option<usize> {
         None
     }
@@ -64,7 +71,7 @@ impl Source for ClipDecoder {
     }
 
     fn total_duration(&self) -> Option<Duration> {
-        Some(self.clip.duration())
+        (!self.clip.loops).then(|| self.clip.duration())
     }
 }
 
@@ -207,6 +214,7 @@ impl Canvas {
         Clip {
             samples: self.samples.into(),
             rate: self.rate,
+            loops: self.wraps,
         }
     }
 }

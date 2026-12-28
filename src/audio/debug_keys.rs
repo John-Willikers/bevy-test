@@ -14,7 +14,7 @@
 
 use std::time::Duration;
 
-use bevy::{prelude::*, time::common_conditions::on_real_timer};
+use bevy::{ecs::system::SystemParam, prelude::*, time::common_conditions::on_real_timer};
 
 use crate::core::*;
 
@@ -24,20 +24,43 @@ pub fn plugin(app: &mut App) {
         (
             send_once,
             send_repeatedly.run_if(on_real_timer(Duration::from_millis(40))),
-        ),
+        )
+            // So the second sees the dummy that the first may have spawned.
+            .chain(),
     );
 }
 
 /// Stands in for the box and the item in the messages, so that no real ones
-/// change. It is put in front of the camera.
+/// change. There is one, which stays: readers may still have commands for it
+/// waiting when the next key is pressed.
 #[derive(Component)]
 struct Dummy;
 
+#[derive(SystemParam)]
+struct DummyPlacer<'w, 's> {
+    commands: Commands<'w, 's>,
+    camera: Query<'w, 's, &'static GlobalTransform, With<PlayerCamera>>,
+    dummies: Query<'w, 's, (Entity, &'static mut Transform), With<Dummy>>,
+}
+
+impl DummyPlacer<'_, '_> {
+    /// Moves the dummy in front of the camera, and spawns it if needed.
+    fn place(&mut self) -> Entity {
+        let camera = self.camera.iter().next().copied().unwrap_or_default();
+        let place = Transform::from_translation(camera.translation() + camera.forward() * 2.0);
+        if let Some((dummy, mut transform)) = self.dummies.iter_mut().next() {
+            *transform = place;
+            return dummy;
+        }
+        self.commands
+            .spawn((Name::new("Debug message dummy"), Dummy, place))
+            .id()
+    }
+}
+
 fn send_once(
-    mut commands: Commands,
+    mut placer: DummyPlacer,
     keys: Res<ButtonInput<KeyCode>>,
-    camera: Query<&Transform, With<PlayerCamera>>,
-    dummies: Query<Entity, With<Dummy>>,
     mut next_state: ResMut<NextState<GameState>>,
     mut departments: Local<usize>,
 ) {
@@ -57,14 +80,8 @@ fn send_once(
         return;
     };
 
-    let camera = camera.iter().next().copied().unwrap_or_default();
-    let place = Transform::from_translation(camera.translation + camera.forward() * 2.0);
-    for dummy in &dummies {
-        commands.entity(dummy).despawn();
-    }
-    let dummy = commands
-        .spawn((Name::new("Debug message dummy"), Dummy, place))
-        .id();
+    let dummy = placer.place();
+    let mut commands = placer.commands;
     let kind = ItemKind(0);
     match key {
         KeyCode::Digit3 => commands.write_message(ItemRejected {
@@ -105,12 +122,16 @@ fn send_once(
 }
 
 fn send_repeatedly(
+    mut placer: DummyPlacer,
     keys: Res<ButtonInput<KeyCode>>,
     mut picked_up: MessageWriter<ItemPickedUp>,
     mut packed: MessageWriter<ItemPacked>,
     mut count: Local<usize>,
 ) {
-    let item = Entity::PLACEHOLDER;
+    if !keys.any_pressed([KeyCode::Digit1, KeyCode::Digit2]) {
+        return;
+    }
+    let item = placer.place();
     let kind = ItemKind(0);
     if keys.pressed(KeyCode::Digit1) {
         picked_up.write(ItemPickedUp { item, kind });
@@ -123,5 +144,81 @@ fn send_repeatedly(
             packing_box: item,
             count: *count,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::{state::app::StatesPlugin, time::TimeUpdateStrategy};
+
+    use super::*;
+
+    /// Does to the entities what other areas may do: panics if one is gone.
+    fn touch_entities(
+        mut commands: Commands,
+        mut picked_up: MessageReader<ItemPickedUp>,
+        mut packed: MessageReader<ItemPacked>,
+        mut taped: MessageReader<BoxTaped>,
+        mut shelved: MessageReader<BoxShelved>,
+        mut seen: Local<usize>,
+    ) {
+        let entities = (picked_up.read().map(|message| message.item))
+            .chain(packed.read().map(|message| message.packing_box))
+            .chain(taped.read().map(|message| message.packing_box))
+            .chain(shelved.read().map(|message| message.packing_box));
+        for entity in entities {
+            *seen += 1;
+            commands
+                .entity(entity)
+                .insert(Name::new(format!("Seen {}", *seen)));
+        }
+    }
+
+    #[test]
+    fn keys_share_one_dummy_that_stays_in_front_of_the_camera() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, TransformPlugin, CorePlugin))
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )))
+            .add_plugins(plugin)
+            // Reads each message a frame late, and flushes later still.
+            .add_systems(First, touch_entities);
+        let camera = app.world_mut().spawn((PlayerCamera, Transform::default()));
+        let camera = camera.id();
+        app.update();
+
+        let mut dummies = Vec::new();
+        for (step, key) in [
+            KeyCode::Digit1,
+            KeyCode::Digit5,
+            KeyCode::Digit6,
+            KeyCode::Digit2,
+            KeyCode::Digit5,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let x = step as f32;
+            app.world_mut()
+                .entity_mut(camera)
+                .insert(GlobalTransform::from_xyz(x, 1.6, 0.0));
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.reset_all();
+            keys.press(key);
+            app.update();
+            let (dummy, transform) = app
+                .world_mut()
+                .query_filtered::<(Entity, &Transform), With<Dummy>>()
+                .single(app.world())
+                .unwrap();
+            assert_eq!(transform.translation, Vec3::new(x, 1.6, -2.0));
+            dummies.push(dummy);
+        }
+        app.update();
+        assert!(dummies.iter().all(|dummy| *dummy == dummies[0]));
+        let name = app.world().get::<Name>(dummies[0]).unwrap();
+        assert_eq!(name.as_str(), "Seen 5");
     }
 }
