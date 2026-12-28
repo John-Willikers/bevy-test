@@ -13,6 +13,7 @@ You need [Rust](https://rustup.rs) 1.97.1 or newer and, on Linux, Bevy's
 cargo run             # play
 cargo run --release   # play with full optimisation
 cargo test            # run the tests
+cargo run -- --gallery bakery   # look at one department's item models
 ```
 
 The first build takes several minutes, because the dependencies are optimised
@@ -27,6 +28,9 @@ even in dev builds; physics is too slow otherwise. Later builds take seconds.
 | Shift | Run |
 | Space | Hop |
 | E | Shop, while at the counter |
+| Left click (hold) | Pick up items |
+| Mouse wheel | Select an item in the basket |
+| Q | Drop the selected item |
 | Tab (hold) | Show progress by department |
 | Esc | Pause or resume |
 
@@ -53,6 +57,9 @@ Areas only talk to each other through the types and messages in `src/core.rs`.
 - `src/catalogue.rs`: the 96 item kinds, 12 for each of the 8 departments
 - `src/models.rs`: turns recipes into meshes and spawns items; the recipes are
   in `src/models/food.rs` and `src/models/household.rs`
+- `src/gallery.rs`: the debug view behind `--gallery`
+- `src/carry.rs`: finding what the player looks at, picking up and dropping
+  items (left click, Q) and the basket (mouse wheel)
 - `src/player.rs`: walking, looking around and pushing loose items aside
 - `src/ui.rs`: the menus and the in-game display; `src/ui/style.rs` has the
   shared panels, labels and buttons

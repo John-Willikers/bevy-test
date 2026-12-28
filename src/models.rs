@@ -8,7 +8,7 @@ mod household;
 use avian3d::prelude::*;
 use bevy::{
     asset::RenderAssetUsages,
-    mesh::{ConeMeshBuilder, Indices, PrimitiveTopology},
+    mesh::{ConeMeshBuilder, Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
 };
 
@@ -47,6 +47,13 @@ pub enum PartShape {
     Capsule,
     /// Lies flat; its height is the thickness of the ring.
     Torus,
+    /// The upper half of a sphere, with a flat underside.
+    Dome,
+    /// A slice of a round cake, up to 180 degrees, standing on its tip or
+    /// straight edge with the crust up. Its depth is the cake's height.
+    Slice {
+        degrees: f32,
+    },
 }
 
 /// One primitive of a recipe, relative to the item's centre.
@@ -83,29 +90,40 @@ impl Part {
         self
     }
 
+    /// Segments round the shape. Small parts get fewer, as nobody can tell.
+    fn segments(&self) -> u32 {
+        let Vec3 { x, y, z } = self.size;
+        let width = match self.shape {
+            // The middle one of the three, so long and flat ones count as small.
+            PartShape::Sphere => x.min(y).max(x.max(y).min(z)),
+            _ => x.max(z),
+        };
+        match width {
+            ..0.03 => 8,
+            ..0.07 => 12,
+            ..0.12 => 16,
+            _ => 20,
+        }
+    }
+
     fn mesh(&self) -> Mesh {
         let Vec3 { x, y, z } = self.size;
+        let segments = self.segments();
         let radius = x / 2.0;
-        // Small parts look round with fewer triangles.
-        let small = self.size.max_element() <= 0.06;
-        let resolution = if small { 12 } else { 20 };
         // Round shapes are built with a circular base, then squashed to depth.
         let squash = Vec3::new(1.0, 1.0, z / x);
         let (mesh, scale) = match self.shape {
             PartShape::Cuboid => (Cuboid::new(x, y, z).into(), Vec3::ONE),
             PartShape::RoundedCuboid { radius } => (rounded_cuboid(self.size, radius), Vec3::ONE),
             PartShape::Sphere => {
-                let (sectors, stacks) = if small { (12, 6) } else { (20, 12) };
-                (Sphere::new(0.5).mesh().uv(sectors, stacks), self.size)
+                let stacks = if segments == 12 { 6 } else { segments / 2 + 2 };
+                (Sphere::new(0.5).mesh().uv(segments, stacks), self.size)
             }
             PartShape::Cylinder => (
-                Cylinder::new(radius, y)
-                    .mesh()
-                    .resolution(resolution)
-                    .build(),
+                Cylinder::new(radius, y).mesh().resolution(segments).build(),
                 squash,
             ),
-            PartShape::Cone => (ConeMeshBuilder::new(radius, y, resolution).build(), squash),
+            PartShape::Cone => (ConeMeshBuilder::new(radius, y, segments).build(), squash),
             PartShape::Frustum { top } => (
                 ConicalFrustum {
                     radius_top: radius * top,
@@ -113,15 +131,15 @@ impl Part {
                     height: y,
                 }
                 .mesh()
-                .resolution(resolution)
+                .resolution(segments)
                 .build(),
                 squash,
             ),
             PartShape::Capsule => (
                 Capsule3d::new(radius, y - x)
                     .mesh()
-                    .longitudes(16)
-                    .latitudes(8)
+                    .longitudes(segments.min(16))
+                    .latitudes(segments.min(16) / 2)
                     .build(),
                 squash,
             ),
@@ -131,11 +149,22 @@ impl Part {
                     major_radius: radius - y / 2.0,
                 }
                 .mesh()
-                .minor_resolution(10)
-                .major_resolution(20)
+                .minor_resolution(if y < 0.03 { 6 } else { 10 })
+                .major_resolution(segments as usize)
                 .build(),
                 squash,
             ),
+            PartShape::Dome => (dome(segments), Vec3::new(x, y, z)),
+            PartShape::Slice { degrees } => {
+                let sector = CircularSector::from_degrees(1.0, degrees);
+                let width = 2.0 * sector.half_angle().sin();
+                let mesh = Extrusion::new(sector, 1.0)
+                    .mesh()
+                    .with_inner(|sector| sector.resolution(segments))
+                    .build()
+                    .translated_by(Vec3::NEG_Y / 2.0);
+                (mesh, Vec3::new(x / width, y, z))
+            }
         };
 
         let mut mesh = mesh.transformed_by(
@@ -149,6 +178,34 @@ impl Part {
         mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
         mesh
     }
+}
+
+/// A half sphere in a unit cube: a sphere whose lower half is pressed flat.
+fn dome(segments: u32) -> Mesh {
+    let mut mesh = Sphere::new(0.5).mesh().uv(segments, segments / 2 + 2);
+    let mut flat = Vec::new();
+    if let Some(VertexAttributeValues::Float32x3(positions)) =
+        mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+    {
+        for position in positions {
+            flat.push(position[1] < -1e-4);
+            position[1] = position[1].max(0.0) * 2.0 - 0.5;
+        }
+    }
+    if let Some(VertexAttributeValues::Float32x3(normals)) =
+        mesh.attribute_mut(Mesh::ATTRIBUTE_NORMAL)
+    {
+        for (normal, flat) in normals.iter_mut().zip(flat) {
+            *normal = if flat {
+                [0.0, -1.0, 0.0]
+            } else {
+                Vec3::new(normal[0], normal[1] / 2.0, normal[2])
+                    .normalize()
+                    .to_array()
+            };
+        }
+    }
+    mesh
 }
 
 /// Each face is a grid on an inner cuboid, pushed out by `radius`. Two steps
@@ -241,8 +298,7 @@ fn placeholder(kind: ItemKind) -> Vec<Part> {
     let shape = match def.shape {
         ColliderShape::Cuboid => PartShape::Cuboid,
         ColliderShape::Sphere => PartShape::Sphere,
-        ColliderShape::Cylinder => PartShape::Cylinder,
-        ColliderShape::Cone => PartShape::Cone,
+        ColliderShape::Cylinder | ColliderShape::Taper => PartShape::Cylinder,
         ColliderShape::Capsule => PartShape::Capsule,
     };
     vec![Part::new(shape, def.size, def.department.color())]
@@ -318,7 +374,7 @@ pub fn spawn_item(
 mod tests {
     use std::time::Duration;
 
-    use bevy::{mesh::VertexAttributeValues, time::TimeUpdateStrategy};
+    use bevy::time::TimeUpdateStrategy;
 
     use super::*;
 
@@ -347,7 +403,7 @@ mod tests {
         max - min
     }
 
-    const SHAPES: [PartShape; 8] = [
+    const SHAPES: [PartShape; 11] = [
         PartShape::Cuboid,
         PartShape::RoundedCuboid { radius: 0.03 },
         PartShape::Sphere,
@@ -356,6 +412,9 @@ mod tests {
         PartShape::Frustum { top: 0.5 },
         PartShape::Capsule,
         PartShape::Torus,
+        PartShape::Dome,
+        PartShape::Slice { degrees: 60.0 },
+        PartShape::Slice { degrees: 180.0 },
     ];
 
     #[test]

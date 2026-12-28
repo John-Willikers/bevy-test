@@ -128,11 +128,11 @@ struct HintBubble;
 fn spawn_bubble(mut commands: Commands) {
     commands.spawn((
         Name::new("Control Hint"),
-        // The corner is free of other panels and of the basket.
+        // Above the basket, which takes up the bottom 29% of the view.
         Node {
             position_type: PositionType::Absolute,
             right: px(16),
-            bottom: px(16),
+            bottom: percent(31),
             ..default()
         },
         GlobalZIndex(layer::HUD),
