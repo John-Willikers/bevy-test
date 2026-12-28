@@ -210,7 +210,7 @@ mod tests {
     fn loops_are_quiet_and_never_silent() {
         for (clip, max) in loops().iter().zip([0.05, 0.02]) {
             // The loudness of every half second.
-            for part in clip.samples.chunks_exact(RATE as usize / 2) {
+            for part in clip.samples.as_chunks::<{ RATE as usize / 2 }>().0 {
                 let power = part.iter().map(|s| s * s).sum::<f32>() / part.len() as f32;
                 let loudness = power.sqrt();
                 assert!((0.002..max).contains(&loudness), "{loudness}");

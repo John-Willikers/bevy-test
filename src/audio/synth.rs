@@ -194,8 +194,8 @@ impl Canvas {
             for index in 0..fade {
                 self.samples[length - 1 - index] *= index as f32 / fade as f32;
             }
-            for index in 0..fade_in {
-                self.samples[index] *= index as f32 / fade_in as f32;
+            for (index, sample) in self.samples[..fade_in].iter_mut().enumerate() {
+                *sample *= index as f32 / fade_in as f32;
             }
         }
         let loudest = self.samples.iter().fold(0.0_f32, |max, s| max.max(s.abs()));
