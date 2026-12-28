@@ -6,6 +6,7 @@ mod carry;
 mod catalogue;
 mod core;
 mod dev_tools;
+mod models;
 mod packing;
 mod player;
 mod save;
@@ -28,6 +29,7 @@ fn main() -> AppExit {
             PhysicsPlugins::default(),
             dev_tools::DevToolsPlugin,
             core::CorePlugin,
+            models::ModelsPlugin,
         ))
         .add_plugins((
             warehouse::WarehousePlugin,
