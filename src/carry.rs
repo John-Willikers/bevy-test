@@ -1,5 +1,8 @@
 //! Picking up items and carrying them in the basket.
 
+// Systems ask for everything they need as parameters.
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
+
 mod basket_view;
 mod targeting;
 
@@ -573,5 +576,38 @@ mod tests {
         for &item in &items {
             assert_eq!(visibility(&app, item), Visibility::Inherited);
         }
+    }
+
+    #[test]
+    fn a_raised_capacity_takes_effect_with_items_inside() {
+        let mut app = test_app();
+        let mut items = fill(&mut app, 12);
+        let loose = spawn_row(&mut app, 1)[0];
+        press(&mut app, MouseButton::Left);
+        release(&mut app, MouseButton::Left);
+        assert_eq!(basket(&app).items, items);
+
+        app.world_mut().resource_mut::<Basket>().capacity = 24;
+        press(&mut app, MouseButton::Left);
+        items.push(loose);
+        assert_eq!(basket(&app).items, items);
+    }
+
+    #[test]
+    fn the_wheel_selects_the_item_that_is_dropped() {
+        let mut app = test_app();
+        let items = fill(&mut app, 4);
+        scroll(&mut app, -1.0);
+        scroll(&mut app, -1.0);
+        scroll(&mut app, 1.0);
+        // Half steps, as from a touchpad, add up.
+        scroll(&mut app, -0.5);
+        assert_eq!(basket(&app).selected, 1);
+        scroll(&mut app, -0.5);
+        assert_eq!(basket(&app).selected, 2);
+
+        press(&mut app, KeyCode::KeyQ);
+        assert_eq!(basket(&app).items, [items[0], items[1], items[3]]);
+        assert_eq!(basket(&app).selected_item(), Some(items[3]));
     }
 }

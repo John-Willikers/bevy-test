@@ -41,4 +41,6 @@ Areas only talk to each other through the types and messages in `src/core.rs`.
 - `src/catalogue.rs`: the 96 item kinds, 12 for each of the 8 departments
 - `src/models.rs`: turns recipes into meshes and spawns items; the recipes are
   in `src/models/food.rs` and `src/models/household.rs`
+- `src/carry.rs`: finding what the player looks at, picking up and dropping
+  items (left click, Q) and the basket (mouse wheel)
 - `src/test_scene.rs`: the temporary scene

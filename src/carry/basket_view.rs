@@ -365,3 +365,30 @@ fn mix(from: &Transform, to: &Transform, t: f32) -> Transform {
         scale: Vec3::splat(from.scale.x.powf(1.0 - t) * to.scale.x.powf(t)),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn items_have_a_place_of_their_own_at_any_capacity() {
+        for capacity in STARTING_BASKET_CAPACITY..=24 {
+            let layout = Layout::new(capacity);
+            assert!(layout.columns as f32 * layout.cell <= WIDTH + 1e-4);
+            for index in 0..capacity {
+                let position = layout.position(index);
+                for other in 0..index {
+                    let gap = position.distance(layout.position(other));
+                    assert!(gap > 0.99 * layout.cell, "{index} is on {other}");
+                }
+                for kind in ItemKind::all() {
+                    let place = layout.place(index, kind, false);
+                    let size = kind.def().size * place.scale;
+                    assert!(size.x.max(size.z) < layout.cell, "{}", kind.name());
+                    // On the floor of the basket.
+                    assert!((place.translation.y - size.y / 2.0).abs() < 1e-4);
+                }
+            }
+        }
+    }
+}

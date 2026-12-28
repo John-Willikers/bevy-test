@@ -538,4 +538,68 @@ mod tests {
         assert_eq!(overall.boxes_shelved, 1);
         assert_eq!(progress.department(Department::Bakery).items_packed, 5);
     }
+
+    fn entities(count: u32) -> Vec<Entity> {
+        (1..=count).filter_map(Entity::from_raw_u32).collect()
+    }
+
+    #[test]
+    fn a_basket_holds_its_capacity_and_more_once_raised() {
+        let items = entities(25);
+        let mut basket = Basket::default();
+        for &item in &items[..12] {
+            assert!(!basket.is_full());
+            assert!(basket.add(item));
+        }
+        assert!(basket.is_full());
+        assert!(!basket.add(items[12]));
+        assert_eq!(basket.items, items[..12]);
+
+        basket.select_by(5);
+        basket.capacity = 24;
+        assert_eq!(basket.items, items[..12]);
+        assert_eq!(basket.selected_item(), Some(items[5]));
+        assert!(!basket.add(items[3]), "it is already in the basket");
+        for &item in &items[12..24] {
+            assert!(basket.add(item));
+        }
+        assert!(!basket.add(items[24]));
+        assert_eq!(basket.items, items[..24]);
+        assert_eq!(basket.selected_item(), Some(items[5]));
+    }
+
+    #[test]
+    fn the_basket_keeps_a_sensible_selection() {
+        let items = entities(5);
+        let mut basket = Basket::default();
+        assert_eq!(basket.selected_item(), None);
+        basket.select_by(1);
+        assert_eq!(basket.selected, 0);
+
+        for &item in &items[..4] {
+            assert!(basket.add(item));
+        }
+        assert_eq!(basket.selected_item(), Some(items[0]));
+        basket.select_by(-1);
+        assert_eq!(basket.selected_item(), Some(items[3]));
+        basket.select_by(3);
+        assert_eq!(basket.selected_item(), Some(items[2]));
+
+        // Adding, and removing before or after it, leave the selection alone.
+        assert!(basket.add(items[4]));
+        assert!(basket.remove(items[0]));
+        assert!(basket.remove(items[3]));
+        assert!(!basket.remove(items[3]));
+        assert_eq!(basket.selected_item(), Some(items[2]));
+
+        // The next item takes the place of the selected one, or at the end
+        // the previous one.
+        assert!(basket.remove(items[2]));
+        assert_eq!(basket.selected_item(), Some(items[4]));
+        assert!(basket.remove(items[4]));
+        assert_eq!(basket.selected_item(), Some(items[1]));
+        assert!(basket.remove(items[1]));
+        assert_eq!(basket.selected_item(), None);
+        assert_eq!(basket.selected, 0);
+    }
 }
