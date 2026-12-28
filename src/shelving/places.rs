@@ -5,11 +5,12 @@ use avian3d::{dynamics::solver::islands::WakeBody, prelude::*};
 use bevy::prelude::*;
 
 use super::{
-    motion::{InArms, Landing, Wobble},
+    motion::{InArms, Landing},
     rules::ShelfCount,
 };
 use crate::{
     core::*,
+    packing::Wobble,
     warehouse::{BOX_SIZE, clear_place},
 };
 
@@ -157,7 +158,6 @@ fn move_box(world: &mut World, packing_box: Entity, place: BoxPlace) -> bool {
         _ => {}
     }
 
-    seal(world, packing_box);
     leave_place(world, packing_box);
     set_occupant(world, place, packing_box);
     let mut entity = world.entity_mut(packing_box);
@@ -166,7 +166,11 @@ fn move_box(world: &mut World, packing_box: Entity, place: BoxPlace) -> bool {
         BoxPlace::Arms => {
             let from = entity.get::<Transform>().copied().unwrap_or_default();
             // Nothing bumps into it, or is hidden behind it, in the arms.
-            entity.insert((InArms::default(), ColliderDisabled));
+            // A box that was still landing isn't solid yet, and disabling its
+            // collider again would make physics find it.
+            entity
+                .insert(InArms::default())
+                .insert_if_new(ColliderDisabled);
             // What stood on the box or leaned on it falls now.
             run_with(world, wake_around, from);
         }
@@ -176,21 +180,6 @@ fn move_box(world: &mut World, packing_box: Entity, place: BoxPlace) -> bool {
         }
     }
     true
-}
-
-/// Takes the items of a taped box out of physics for good. Even for a disabled
-/// body, physics copies its rounded position back to the item every step, so
-/// the items would drift out of their compartments while the box moves.
-fn seal(world: &mut World, packing_box: Entity) {
-    let items = match world.get::<PackingBox>(packing_box) {
-        Some(packing_box) if packing_box.taped => packing_box.items.clone(),
-        _ => return,
-    };
-    for item in items {
-        if let Ok(mut item) = world.get_entity_mut(item) {
-            item.remove::<(RigidBody, Collider)>();
-        }
-    }
 }
 
 /// The box stands in its place and is solid.

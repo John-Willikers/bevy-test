@@ -217,12 +217,10 @@ fn leave_physics(
     }
     commands
         .entity(carried.entity)
-        .insert((
-            RigidBodyDisabled,
-            ColliderDisabled,
-            LinearVelocity::ZERO,
-            AngularVelocity::ZERO,
-        ))
+        // An item from a box has them. Adding them again would make physics
+        // find its collider.
+        .insert_if_new((RigidBodyDisabled, ColliderDisabled))
+        .insert((LinearVelocity::ZERO, AngularVelocity::ZERO))
         .remove::<ChildOf>();
 }
 

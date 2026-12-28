@@ -10,8 +10,9 @@ use super::{
 };
 use crate::{carry::BasketShake, core::*};
 
-/// For packing and for taking back: seconds from the first item of a press to the second, long enough for a
-/// click to be about one item, and between the later ones.
+/// For packing and for taking back: seconds from the first item of a press to
+/// the second, long enough for a click to be about one item, and between the
+/// later ones.
 const HOLD_DELAY: f32 = 0.28;
 const HOLD_INTERVAL: f32 = 0.1;
 
@@ -34,12 +35,7 @@ pub fn plugin(app: &mut App) {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct HandleBoxes;
 
-type BoxData = (
-    Entity,
-    &'static mut PackingBox,
-    &'static GlobalTransform,
-    Option<&'static mut Wobble>,
-);
+type BoxData = (Entity, &'static mut PackingBox, &'static GlobalTransform);
 
 /// Moves items into boxes.
 #[derive(SystemParam)]
@@ -99,7 +95,7 @@ impl Packer<'_, '_> {
 
     /// Lets an accepted item hop into the box from wherever it is.
     pub fn put(&mut self, packing_box: Entity, item: Entity, kind: ItemKind) {
-        let Ok((_, mut contents, box_at, _)) = self.boxes.get_mut(packing_box) else {
+        let Ok((_, mut contents, box_at)) = self.boxes.get_mut(packing_box) else {
             return;
         };
         let count = rules::pack(&mut contents, item, kind);
@@ -127,12 +123,13 @@ impl Packer<'_, '_> {
 
     fn refuse(&mut self, packing_box: Entity, item: Entity) {
         self.rejected.write(ItemRejected { item, packing_box });
-        if let Ok((.., Some(mut wobble))) = self.boxes.get_mut(packing_box) {
-            wobble.restart();
-        } else {
-            self.commands.entity(packing_box).insert(Wobble::default());
-        }
+        Wobble::start(&mut self.commands.entity(packing_box));
     }
+}
+
+/// Also for a click that began and ended within this frame.
+fn is_down(buttons: &ButtonInput<MouseButton>, button: MouseButton) -> bool {
+    buttons.pressed(button) || buttons.just_pressed(button)
 }
 
 /// How the current press of the right button is going. What it does is
@@ -163,7 +160,7 @@ fn use_right_button(
     mut press: Local<RightPress>,
 ) {
     // A press that was used on a menu, or to put down a box, does nothing.
-    if state.is_changed() || carried_box.0.is_some() || !buttons.pressed(MouseButton::Right) {
+    if state.is_changed() || carried_box.0.is_some() || !is_down(&buttons, MouseButton::Right) {
         *press = RightPress::Idle;
         return;
     }
@@ -236,7 +233,7 @@ fn take_items_back(
     // The box, and the seconds until the next item.
     mut press: Local<Option<(Entity, f32)>>,
 ) {
-    if state.is_changed() || carried_box.0.is_some() || !buttons.pressed(MouseButton::Left) {
+    if state.is_changed() || carried_box.0.is_some() || !is_down(&buttons, MouseButton::Left) {
         *press = None;
         return;
     }
@@ -456,6 +453,7 @@ mod tests {
         let item = app.world().entity(items[1]);
         assert!(item.contains::<Carried>());
         assert!(!item.contains::<Packed>() && !item.contains::<ChildOf>());
+        assert!(!is_found_by_physics(&mut app, items[1]));
 
         // Dropped, it is an ordinary loose item again.
         click(&mut app, KeyCode::KeyQ);
@@ -463,6 +461,7 @@ mod tests {
         let item = app.world().entity(items[1]);
         assert_eq!(item.get::<Transform>().unwrap().scale, Vec3::ONE);
         assert!(!item.contains::<RigidBodyDisabled>() && !item.contains::<ColliderDisabled>());
+        assert!(is_found_by_physics(&mut app, items[1]));
     }
 
     #[test]
@@ -516,5 +515,56 @@ mod tests {
         click(&mut app, MouseButton::Left);
         assert_eq!(contents(&app, boxes[0]).items, items);
         assert!(basket(&app).items.is_empty());
+    }
+
+    #[test]
+    fn a_click_within_one_frame_counts() {
+        let mut app = packing_app();
+        let boxes = station_boxes(&mut app);
+        let items = fill_basket(&mut app, &[0, 0]);
+        look_at_box(&mut app, boxes[0]);
+        let mut quick_click = |button| {
+            let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            buttons.press(button);
+            buttons.release(button);
+            step(&mut app, SECOND);
+            contents(&app, boxes[0]).items.clone()
+        };
+        assert_eq!(quick_click(MouseButton::Right), items[..1]);
+        assert_eq!(quick_click(MouseButton::Left), []);
+    }
+
+    #[test]
+    fn dropping_and_packing_in_the_same_frame_loses_no_item() {
+        for count in [1, 2] {
+            let mut app = packing_app();
+            let boxes = station_boxes(&mut app);
+            let items = fill_basket(&mut app, &vec![0; count]);
+            look_at_box(&mut app, boxes[0]);
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::KeyQ);
+            click(&mut app, MouseButton::Right);
+            step(&mut app, SECOND);
+
+            assert!(basket(&app).items.is_empty());
+            assert_in_place(&app, boxes[0]);
+            let packed = &contents(&app, boxes[0]).items;
+            assert!(packed.len() <= 1);
+            assert_eq!(packed_count(&app), packed.len());
+            let mut loose = 0;
+            for item in items {
+                let entity = app.world().entity(item);
+                assert!(!entity.contains::<Carried>());
+                assert_eq!(entity.contains::<Packed>(), packed.contains(&item));
+                if !entity.contains::<Packed>() {
+                    loose += 1;
+                    assert!(entity.contains::<Collider>());
+                    assert!(!entity.contains::<ColliderDisabled>());
+                    assert_eq!(entity.get::<Transform>().unwrap().scale, Vec3::ONE);
+                }
+            }
+            assert_eq!(packed.len() + loose, count);
+        }
     }
 }

@@ -21,6 +21,12 @@ use crate::{
     warehouse::{PackingBoxAssets, spawn_packing_box},
 };
 
+pub use motion::Wobble;
+// For shelving's debug key.
+#[cfg(debug_assertions)]
+pub use motion::packed_place;
+#[cfg(debug_assertions)]
+pub use rules::MAX_BOXES;
 // Set `BoxSupply::paused` while boxes are being replaced.
 #[allow(unused_imports)] // For saving.
 pub use supply::BoxSupply;
@@ -92,7 +98,9 @@ fn leave_physics(
     }
     commands
         .entity(packed.entity)
-        .insert((RigidBodyDisabled, ColliderDisabled))
+        // An item from the basket has them. Adding them again would make
+        // physics find its collider.
+        .insert_if_new((RigidBodyDisabled, ColliderDisabled))
         // One at a time: a collider without its body is reported as a mistake.
         .remove::<Collider>()
         .remove::<RigidBody>();
@@ -114,9 +122,9 @@ fn become_body(
 }
 
 #[cfg(test)]
-mod test_support {
+pub mod test_support {
     use avian3d::{dynamics::solver::solver_body::SolverBodyIndex, prelude::*};
-    use bevy::prelude::*;
+    use bevy::{ecs::system::RunSystemOnce, prelude::*};
 
     pub use crate::carry::test_support::*;
     use crate::{
@@ -178,6 +186,22 @@ mod test_support {
             assert!(!entity.contains::<Collider>());
             assert!(!entity.contains::<ColliderOf>());
         }
+    }
+
+    /// Whether spatial queries find the collider.
+    pub fn is_found_by_physics(app: &mut App, collider: Entity) -> bool {
+        app.world_mut()
+            .run_system_once(move |space: SpatialQuery| {
+                space
+                    .shape_intersections(
+                        &Collider::cuboid(100.0, 100.0, 100.0),
+                        Vec3::ZERO,
+                        Quat::IDENTITY,
+                        &SpatialQueryFilter::DEFAULT,
+                    )
+                    .contains(&collider)
+            })
+            .unwrap()
     }
 
     pub fn packed_count(app: &App) -> usize {

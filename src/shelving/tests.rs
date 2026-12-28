@@ -1,5 +1,5 @@
 //! The whole way of a box in the real warehouse, without rendering. The boxes
-//! are full and taped by hand, as the packing area isn't needed for this.
+//! are full and taped from the start, and none are supplied.
 
 use std::time::Duration;
 
@@ -10,9 +10,11 @@ use super::*;
 use crate::{
     carry::CarryPlugin,
     models::{ItemAssets, ModelsPlugin, spawn_item},
-    warehouse::{
-        BOX_SIZE, PackingBoxAssets, WarehousePlugin, compartment_position, spawn_packing_box,
+    packing::{
+        BoxSupply, PackingPlugin, packed_place, restore_packing_box,
+        test_support::is_found_by_physics,
     },
+    warehouse::{BOX_SIZE, PackingBoxAssets, WarehousePlugin, spawn_packing_box},
 };
 
 const SECOND: usize = 64;
@@ -40,8 +42,10 @@ fn test_app() -> App {
         ModelsPlugin,
         WarehousePlugin,
         CarryPlugin,
+        PackingPlugin,
         ShelvingPlugin,
     ))
+    .insert_resource(BoxSupply::paused())
     .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
         1.0 / SECOND as f64,
     )));
@@ -120,26 +124,11 @@ fn spawn_box(app: &mut App, kind: u8, taped: bool) -> Entity {
              mut commands: Commands,
              assets: Res<PackingBoxAssets>,
              item_assets: Res<ItemAssets>| {
-                let packing_box = spawn_packing_box(&mut commands, &assets, Transform::default());
-                let items = (0..BOX_CAPACITY)
-                    .map(|index| {
-                        let at = Transform::from_translation(compartment_position(index));
-                        let item = spawn_item(&mut commands, &item_assets, kind, at);
-                        commands.entity(item).insert((
-                            Packed { packing_box },
-                            RigidBodyDisabled,
-                            ColliderDisabled,
-                            ChildOf(packing_box),
-                        ));
-                        item
-                    })
+                let at = Transform::default();
+                let items: Vec<Entity> = (0..BOX_CAPACITY)
+                    .map(|_| spawn_item(&mut commands, &item_assets, kind, at))
                     .collect();
-                commands.entity(packing_box).insert(PackingBox {
-                    kind: Some(kind),
-                    items,
-                    taped,
-                });
-                packing_box
+                restore_packing_box(&mut commands, &assets, at, Some(kind), &items, taped)
             },
             (kind, taped),
         )
@@ -223,7 +212,8 @@ fn the_items_keep_their_places_in_a_moving_box() {
         step(&mut app, 1);
         let global = |entity| *app.world().get::<GlobalTransform>(entity).unwrap();
         for (index, &item) in items.iter().enumerate() {
-            let wanted = global(packing_box).transform_point(compartment_position(index));
+            let wanted =
+                global(packing_box).transform_point(packed_place(ItemKind(30), index).translation);
             let at = global(item).translation();
             assert!(
                 at.distance(wanted) < 1e-4,
@@ -265,19 +255,61 @@ fn a_click_that_takes_the_last_item_out_does_not_wobble_the_box() {
     let mut app = test_app();
     let slot = station_slot(&mut app, 0);
     let packing_box = spawn_box(&mut app, 0, false);
+    let extra = {
+        let mut contents = app.world_mut().get_mut::<PackingBox>(packing_box).unwrap();
+        contents.items.split_off(1)
+    };
+    for item in extra {
+        app.world_mut().despawn(item);
+    }
     put(&mut app, packing_box, BoxPlace::At(slot));
     look_at(&mut app, slot);
-    // What the packing area does with the click.
-    app.add_systems(
-        Update,
-        |buttons: Res<ButtonInput<MouseButton>>, mut boxes: Query<&mut PackingBox>| {
-            if buttons.just_pressed(MouseButton::Left) {
-                boxes.single_mut().unwrap().items.clear();
-            }
-        },
-    );
     click(&mut app, MouseButton::Left);
+    assert_eq!(app.world().resource::<Basket>().items.len(), 1);
+    assert_eq!(
+        app.world().get::<PackingBox>(packing_box).unwrap().kind,
+        None
+    );
     assert!(!app.world().entity(packing_box).contains::<Wobble>());
+}
+
+#[test]
+fn a_box_that_wobbles_for_both_buttons_ends_up_straight() {
+    let mut app = test_app();
+    // The kind of the item in the basket has another box.
+    let other = spawn_box(&mut app, 0, false);
+    let slots = [0, 1].map(|index| station_slot(&mut app, index));
+    put(&mut app, other, BoxPlace::At(slots[1]));
+    let item = app.world_mut().get_mut::<PackingBox>(other).unwrap().items[11];
+    look_at(&mut app, slots[1]);
+    click(&mut app, MouseButton::Left);
+    assert_eq!(app.world().resource::<Basket>().items, [item]);
+
+    let empty = spawn_box(&mut app, 1, false);
+    let items = std::mem::take(
+        app.world_mut()
+            .get_mut::<PackingBox>(empty)
+            .unwrap()
+            .as_mut(),
+    );
+    for item in items.items {
+        app.world_mut().despawn(item);
+    }
+    put(&mut app, empty, BoxPlace::At(slots[0]));
+    look_at(&mut app, slots[0]);
+    for (first, second) in [
+        (MouseButton::Left, MouseButton::Right),
+        (MouseButton::Right, MouseButton::Left),
+    ] {
+        click(&mut app, first);
+        step(&mut app, 5);
+        assert_ne!(transform(&app, empty), transform(&app, slots[0]));
+        click(&mut app, second);
+        step(&mut app, SECOND);
+        assert_eq!(transform(&app, empty), transform(&app, slots[0]));
+        assert!(!app.world().entity(empty).contains::<Wobble>());
+    }
+    assert_eq!(app.world().resource::<Basket>().items, [item]);
 }
 
 #[test]
@@ -540,10 +572,13 @@ fn a_box_can_be_lifted_while_it_is_still_landing() {
     let spot = find::<PalletSpot>(&mut app, |spot| spot.index == 4);
     look_down_at(&mut app, spot);
     click(&mut app, MouseButton::Right);
+    assert!(!is_found_by_physics(&mut app, packing_box));
     step(&mut app, 5);
     click(&mut app, MouseButton::Left);
     assert_eq!(carried(&app), Some(packing_box));
+    assert!(!is_found_by_physics(&mut app, packing_box));
     step(&mut app, SECOND);
+    assert!(!is_found_by_physics(&mut app, packing_box));
     assert_eq!(on_pallet(&app, spot), None);
     let held = transform(&app, packing_box);
     assert!(held.translation.distance(camera(&mut app).translation) < 0.3);
@@ -823,4 +858,50 @@ fn the_debug_key_with_shift_leaves_one_box_to_shelve() {
     click(&mut app, MouseButton::Right);
     step(&mut app, SECOND);
     assert_eq!(state(&app), GameState::Won);
+}
+
+#[test]
+fn a_pause_that_lands_the_last_box_wins_once() {
+    let mut app = test_app();
+    press_f6(&mut app, true);
+    let last = carried(&app).unwrap();
+    let kind = app.world().get::<PackingBox>(last).unwrap().kind.unwrap();
+    let spot = (0..12)
+        .map(|spot| box_spot(&mut app, kind.department(), spot / 6, spot % 6))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .find(|&spot| on_shelf(&app, spot).is_none())
+        .unwrap();
+    look_at(&mut app, spot);
+    let mut shelved = Reader::<BoxShelved>::new(&app);
+    let mut completed = Reader::<DepartmentCompleted>::new(&app);
+    click(&mut app, MouseButton::Right);
+    step(&mut app, 5);
+    assert_eq!(boxes_shelved(&app), 95);
+
+    enter(&mut app, GameState::Paused);
+    let (mut messages, mut departments) = (Vec::new(), Vec::new());
+    for _ in 0..SECOND {
+        step(&mut app, 1);
+        messages.extend(shelved.read(&app).iter().map(|it| it.packing_box));
+        departments.extend(completed.read(&app).iter().map(|it| it.department));
+    }
+    assert_eq!(messages, [last]);
+    assert_eq!(departments, [kind.department()]);
+    assert_eq!(boxes_shelved(&app), 96);
+    assert_eq!(state(&app), GameState::Won);
+}
+
+#[test]
+fn the_debug_key_uses_empty_boxes_when_there_are_96() {
+    let mut app = test_app();
+    app.insert_resource(BoxSupply::default());
+    step(&mut app, SECOND);
+    press_f6(&mut app, true);
+    step(&mut app, SECOND);
+    assert_no_extras(&mut app);
+    let world = app.world_mut();
+    assert_eq!(world.query::<&PackingBox>().iter(world).count(), 96);
+    let overall = world.resource::<Progress>().overall();
+    assert_eq!((overall.boxes_shelved, overall.items_packed), (95, 96 * 12));
 }

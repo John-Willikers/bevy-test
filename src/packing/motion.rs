@@ -82,17 +82,26 @@ fn hop(
     }
 }
 
-/// Shakes a box. Other systems may move and turn the box meanwhile.
-#[derive(Component, Default)]
+/// A box shakes its head. Start it with [`Wobble::start`]; whoever moves the
+/// box meanwhile has to remove it.
+#[derive(Component)]
 pub struct Wobble {
-    age: f32,
-    /// The turn that is in the box's rotation now.
-    turn: Quat,
+    /// The box's rotation without the wobble.
+    rest: Quat,
+    seconds: f32,
 }
 
 impl Wobble {
-    pub fn restart(&mut self) {
-        self.age = 0.0;
+    /// Makes the box wobble, from the beginning if it does already.
+    pub fn start(packing_box: &mut EntityCommands) {
+        packing_box.queue(|mut packing_box: EntityWorldMut| {
+            if let Some(mut wobble) = packing_box.get_mut::<Self>() {
+                wobble.seconds = 0.0;
+            } else if let Some(at) = packing_box.get::<Transform>() {
+                let rest = at.rotation;
+                packing_box.insert(Self { rest, seconds: 0.0 });
+            }
+        });
     }
 }
 
@@ -102,15 +111,15 @@ fn wobble(
     mut boxes: Query<(Entity, &mut Wobble, &mut Transform)>,
 ) {
     for (entity, mut wobble, mut transform) in &mut boxes {
-        wobble.age += time.delta_secs();
-        let progress = (wobble.age / WOBBLE_TIME).min(1.0);
-        let swing = (progress * WOBBLES * std::f32::consts::TAU).sin() * (1.0 - progress);
-        let turn = Quat::from_rotation_y(WOBBLE_ANGLE * swing);
-        transform.rotation = (transform.rotation * wobble.turn.inverse() * turn).normalize();
-        wobble.turn = turn;
+        wobble.seconds += time.delta_secs();
+        let progress = wobble.seconds / WOBBLE_TIME;
         if progress >= 1.0 {
+            transform.rotation = wobble.rest;
             commands.entity(entity).remove::<Wobble>();
+            continue;
         }
+        let swing = (progress * WOBBLES * std::f32::consts::TAU).sin() * (1.0 - progress);
+        transform.rotation = wobble.rest * Quat::from_rotation_y(WOBBLE_ANGLE * swing);
     }
 }
 

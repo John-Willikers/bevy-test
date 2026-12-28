@@ -19,8 +19,7 @@ mod tests;
 
 use bevy::{camera::visibility::VisibilitySystems, prelude::*};
 
-use crate::core::*;
-use motion::Wobble;
+use crate::{core::*, packing::Wobble};
 use places::{LandBox, LiftBox, SendBox};
 // For loading a saved game.
 #[allow(unused_imports)]
@@ -44,12 +43,7 @@ impl Plugin for ShelvingPlugin {
                 (
                     use_hands.run_if(playing.clone()),
                     motion::move_landing_boxes.run_if(playing),
-                    (
-                        motion::wobble_boxes,
-                        motion::hold_box,
-                        motion::show_held_box,
-                        ghost::show_ghost,
-                    ),
+                    (motion::hold_box, motion::show_held_box, ghost::show_ghost),
                 )
                     .chain()
                     .before(TransformSystems::Propagate)
@@ -70,7 +64,7 @@ fn use_hands(
     look_target: Res<LookTarget>,
     carried_box: Res<CarriedBox>,
     boxes: Query<Ref<PackingBox>>,
-    station_slots: Query<(&StationSlot, &Transform)>,
+    station_slots: Query<&StationSlot>,
     box_spots: Query<&BoxSpot>,
     shelves: Query<&Shelf>,
     mut rejected: MessageWriter<BoxRejected>,
@@ -128,11 +122,11 @@ fn use_hands(
         } else if rules::refuses_to_be_lifted(&packing_box)
             // This click may have taken the last item out.
             && !packing_box.is_changed()
-            && let Some((_, place)) = station_slots
+            && station_slots
                 .iter()
-                .find(|(slot, _)| slot.packing_box == Some(entity))
+                .any(|slot| slot.packing_box == Some(entity))
         {
-            commands.entity(entity).insert(Wobble::new(*place));
+            Wobble::start(&mut commands.entity(entity));
         }
     }
 }
