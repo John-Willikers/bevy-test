@@ -31,6 +31,11 @@ pub const PALLET: Vec2 = Vec2::new(7.3, 0.0);
 pub const PALLET_SIZE: Vec2 = Vec2::new(2.4, 1.3);
 pub const PALLET_SPOTS: u8 = 6;
 
+/// The shop counter. Its front is turned towards the station.
+pub const COUNTER: Vec2 = Vec2::new(-7.6, -3.5);
+pub const COUNTER_SIZE: Vec2 = Vec2::new(2.2, 0.7);
+pub const COUNTER_YAW: f32 = 0.96;
+
 /// The corners that hold a potted plant.
 pub const PLANTS: [Vec2; 4] = [
     Vec2::new(-19.3, -14.3),
