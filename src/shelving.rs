@@ -28,6 +28,9 @@ pub use places::{BoxPlace, PutBox};
 /// front of the shelf.
 const BEFORE_SHELF: Vec3 = Vec3::new(0.0, 0.0, 0.42);
 
+/// And relative to a spot on the pallet: from above.
+const ABOVE_PALLET: Vec3 = Vec3::new(0.0, 0.3, 0.0);
+
 pub struct ShelvingPlugin;
 
 impl Plugin for ShelvingPlugin {
@@ -76,24 +79,35 @@ fn use_hands(
         if !buttons.just_pressed(MouseButton::Right) {
             return;
         }
-        if let LookTarget::BoxSpot(place) = *look_target
-            && let Ok(packing_box) = boxes.get(entity)
-            && let Ok(shelf) = box_spots
-                .get(place)
-                .and_then(|spot| shelves.get(spot.shelf))
-        {
-            if rules::belongs_in(&packing_box, shelf.department) {
-                commands.queue(SendBox {
-                    packing_box: entity,
-                    place,
-                    approach: BEFORE_SHELF,
-                });
-            } else {
-                rejected.write(BoxRejected {
-                    packing_box: entity,
-                    spot: place,
-                });
+        let Ok(packing_box) = boxes.get(entity) else {
+            return;
+        };
+        let (place, welcome, approach) = match *look_target {
+            LookTarget::PalletSpot(place) => (place, true, ABOVE_PALLET),
+            LookTarget::BoxSpot(place) => {
+                let Ok(shelf) = box_spots
+                    .get(place)
+                    .and_then(|spot| shelves.get(spot.shelf))
+                else {
+                    return;
+                };
+                let welcome = rules::belongs_in(&packing_box, shelf.department);
+                (place, welcome, BEFORE_SHELF)
             }
+            // Boxes can't be put anywhere else, so they never get lost.
+            _ => return,
+        };
+        if welcome {
+            commands.queue(SendBox {
+                packing_box: entity,
+                place,
+                approach,
+            });
+        } else {
+            rejected.write(BoxRejected {
+                packing_box: entity,
+                spot: place,
+            });
         }
     } else if buttons.just_pressed(MouseButton::Left) {
         let LookTarget::Box(entity) = *look_target else {

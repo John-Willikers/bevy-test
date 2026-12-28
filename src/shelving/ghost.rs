@@ -77,6 +77,7 @@ pub fn show_ghost(
     let (mut ghost, mut transform, mut visibility, mut material) = ghost.into_inner();
     let packing_box = carried_box.0.and_then(|entity| boxes.get(entity).ok());
     let target = packing_box.and_then(|packing_box| match *look_target {
+        LookTarget::PalletSpot(spot) => Some((spot, true)),
         LookTarget::BoxSpot(spot) => {
             let shelf = shelves.get(box_spots.get(spot).ok()?.shelf).ok()?;
             Some((spot, rules::belongs_in(packing_box, shelf.department)))

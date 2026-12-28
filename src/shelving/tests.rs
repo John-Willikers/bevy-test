@@ -472,3 +472,79 @@ fn a_pause_lands_the_box() {
     step(&mut app, 1);
     assert_eq!(transform(&app, packing_box), transform(&app, spot));
 }
+
+fn on_pallet(app: &App, spot: Entity) -> Option<Entity> {
+    app.world().get::<PalletSpot>(spot).unwrap().packing_box
+}
+
+/// From above, as the boxes in front hide those behind them.
+fn look_down_at(app: &mut App, place: Entity) {
+    let at = transform(app, place).translation + Vec3::Y * 0.1;
+    let eye = (at + Vec3::Z * 0.7).with_y(1.6);
+    *camera(app) = Transform::from_translation(eye).looking_at(at, Vec3::Y);
+    step(app, 2);
+}
+
+#[test]
+fn the_pallet_holds_six_boxes_that_can_be_lifted_again() {
+    let mut app = test_app();
+    let spots: Vec<Entity> = (0..6)
+        .map(|index| find::<PalletSpot>(&mut app, |spot| spot.index == index))
+        .collect();
+    let boxes: Vec<Entity> = spots
+        .iter()
+        .enumerate()
+        .map(|(index, &spot)| {
+            // Any department will do.
+            let (packing_box, slot) = box_at_station(&mut app, index as u8 * 15);
+            look_at(&mut app, slot);
+            click(&mut app, MouseButton::Left);
+            assert_eq!(carried(&app), Some(packing_box));
+            look_down_at(&mut app, spot);
+            assert!(ghost(&mut app).is_some());
+            click(&mut app, MouseButton::Right);
+            assert_eq!(carried(&app), None);
+            assert_eq!(on_pallet(&app, spot), Some(packing_box));
+            step(&mut app, SECOND);
+            assert_eq!(transform(&app, packing_box), transform(&app, spot));
+            packing_box
+        })
+        .collect();
+    assert_eq!(rejections(&app), 0);
+
+    // A full pallet takes no more, and a shelf only takes its own.
+    let spare = spawn_box(&mut app, 90, true);
+    put(&mut app, spare, BoxPlace::Arms);
+    look_down_at(&mut app, spots[2]);
+    click(&mut app, MouseButton::Right);
+    assert_eq!(carried(&app), Some(spare));
+    let shelf_spot = box_spot(&mut app, Department::StationeryGarden, 0, 1);
+    look_at(&mut app, shelf_spot);
+    click(&mut app, MouseButton::Right);
+    assert_eq!(on_shelf(&app, shelf_spot), Some(spare));
+
+    look_down_at(&mut app, spots[3]);
+    click(&mut app, MouseButton::Left);
+    assert_eq!(carried(&app), Some(boxes[3]));
+    assert_eq!(on_pallet(&app, spots[3]), None);
+    for index in [0, 1, 2, 4, 5] {
+        assert_eq!(on_pallet(&app, spots[index]), Some(boxes[index]));
+    }
+}
+
+#[test]
+fn a_box_can_be_lifted_while_it_is_still_landing() {
+    let mut app = test_app();
+    let packing_box = spawn_box(&mut app, 0, true);
+    put(&mut app, packing_box, BoxPlace::Arms);
+    let spot = find::<PalletSpot>(&mut app, |spot| spot.index == 4);
+    look_down_at(&mut app, spot);
+    click(&mut app, MouseButton::Right);
+    step(&mut app, 5);
+    click(&mut app, MouseButton::Left);
+    assert_eq!(carried(&app), Some(packing_box));
+    step(&mut app, SECOND);
+    assert_eq!(on_pallet(&app, spot), None);
+    let held = transform(&app, packing_box);
+    assert!(held.translation.distance(camera(&mut app).translation) < 0.3);
+}
