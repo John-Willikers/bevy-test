@@ -2,7 +2,7 @@
 
 A cozy 3D warehouse tidy-up game, made with [Bevy](https://bevy.org) 0.20 and
 [Avian](https://github.com/avianphysics/avian) physics. It is at an early
-stage: for now you can walk around a warehouse with one of each of the 96 items.
+stage: for now you can walk around a warehouse with 1,152 items on the floor.
 
 ## Run it
 
@@ -12,6 +12,7 @@ You need [Rust](https://rustup.rs) 1.97.1 or newer and, on Linux, Bevy's
 ```sh
 cargo run             # play
 cargo run --release   # play with full optimisation
+cargo run -- --seed 42 # repeat a layout; the log shows the seed of each mess
 cargo test            # run the tests
 cargo run -- --gallery bakery   # look at one department's item models
 ```
@@ -27,8 +28,11 @@ even in dev builds; physics is too slow otherwise. Later builds take seconds.
 | W A S D | Walk |
 | Shift | Run |
 | Space | Hop |
+| E | Shop, while at the counter |
 | Left click (hold) | Pick up items, or take them out of an open box |
 | Right click (hold) | Pack items in a box, or tape a full one |
+| Left click on a taped box | Lift it |
+| Right click with a box | Put it on its department's shelves, or on the pallet |
 | Mouse wheel | Select an item in the basket |
 | Q | Drop the selected item |
 | Tab (hold) | Show progress by department |
@@ -62,12 +66,18 @@ Areas only talk to each other through the types and messages in `src/core.rs`.
   items (left click, Q) and the basket (mouse wheel)
 - `src/packing.rs`: the boxes at the station, packing and taping; the rules are
   in `src/packing/rules.rs`, and F5 fills a box in debug builds
+- `src/shelving.rs`: lifting taped boxes, putting them on the shelves or the
+  pallet, and winning; in debug builds F6 brings a full box and Shift+F6
+  shelves all the others (`src/shelving/debug_key.rs`)
 - `src/player.rs`: walking, looking around and pushing loose items aside
 - `src/ui.rs`: the menus and the in-game display; `src/ui/style.rs` has the
   shared panels, labels and buttons
+- `src/shop.rs`: earning coins and the shop; what the upgrades cost and do is in
+  `src/shop/upgrades.rs`. In debug builds, C gives 100 coins
 - `src/warehouse.rs`: the room and everything that stands in it; the sizes and
   places are in `src/warehouse/layout.rs`
-- `src/test_scene.rs`: the temporary scene
+- `src/spawning.rs`: makes the mess while the game loads; the places of the
+  items are decided in `src/spawning/layout.rs`
 - `src/audio.rs`: sounds, music and celebration effects, all made in code; in
   debug builds the number row sends the messages that set them off
   (`src/audio/debug_keys.rs`)

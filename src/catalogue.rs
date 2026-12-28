@@ -81,7 +81,6 @@ impl ItemKind {
 
 impl PackingBox {
     /// The department the box belongs to, once a kind has claimed it.
-    #[allow(dead_code)] // For packing, shelving and the UI.
     pub fn department(&self) -> Option<Department> {
         self.kind.map(ItemKind::department)
     }

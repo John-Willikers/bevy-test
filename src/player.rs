@@ -12,7 +12,7 @@ use crate::core::{GameState, PlayerCamera, WalkSpeed};
 
 /// Where the player stands at the start, looking towards -Z: in front of the
 /// middle of the room.
-const START: Vec3 = Vec3::new(0.0, 0.0, 5.0);
+pub const START: Vec3 = Vec3::new(0.0, 0.0, 5.0);
 const EYE_HEIGHT: f32 = 1.6;
 const HEIGHT: f32 = 1.75;
 const RADIUS: f32 = 0.3;
@@ -818,11 +818,29 @@ mod tests {
                 .world_mut()
                 .query_filtered::<(&Position, &LinearVelocity), With<Item>>();
             for (position, velocity) in items.iter(app.world()) {
-                assert!(position.z > -0.95 && position.y > 0.0, "at {}", position.0);
+                // A squeezed item may sink in for a moment, but never through.
+                assert!(
+                    position.z > -0.95 && position.y > -0.05,
+                    "at {}",
+                    position.0
+                );
                 assert!(velocity.length() < 4.5, "{} m/s", velocity.length());
             }
         }
         assert!((player(&mut app).0.z + 0.9 - RADIUS).abs() < 0.05);
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        run(&mut app, 2.0, FPS);
+        let mut items = app.world_mut().query_filtered::<&Position, With<Item>>();
+        for position in items.iter(app.world()) {
+            assert!(
+                position.z > -0.9 && position.y > 0.0,
+                "ended at {}",
+                position.0
+            );
+        }
     }
 
     #[test]

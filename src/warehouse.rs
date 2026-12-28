@@ -15,11 +15,10 @@ mod station;
 
 use bevy::prelude::*;
 
-use crate::core::{OpenFloor, PackingStation};
+use crate::core::{GameState, OpenFloor, PackingStation};
 
-#[allow(unused_imports)] // For the packing and shelving areas.
 pub use clear_place::{ClearPlace, clear_place};
-pub use layout::BOX_SIZE;
+pub use layout::{BOX_SIZE, ROOM};
 pub use packing_box::{
     COMPARTMENT_SIZE, PackingBoxAssets, compartment_position, spawn_packing_box,
 };
@@ -45,22 +44,29 @@ impl Plugin for WarehousePlugin {
             )
             .add_systems(
                 Update,
-                station::resize_station.run_if(resource_changed::<PackingStation>),
+                (
+                    station::resize_station.run_if(resource_changed::<PackingStation>),
+                    station::slide_out.run_if(in_state(GameState::Playing)),
+                ),
             );
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use std::{collections::HashSet, time::Duration};
 
     use avian3d::prelude::*;
-    use bevy::ecs::system::RunSystemOnce;
+    use bevy::{camera::CameraProjection, ecs::system::RunSystemOnce, time::TimeUpdateStrategy};
 
-    use super::{layout::*, station::StationSection, *};
+    use super::{
+        layout::*,
+        station::{SectionModel, SlidingOut, StationSection},
+        *,
+    };
     use crate::core::{
-        BoxSpot, CorePlugin, Department, MAX_OPEN_SLOTS, PalletSpot, STARTING_OPEN_SLOTS, Shelf,
-        ShopCounter, StationSlot,
+        ArrivingSection, BoxSpot, CorePlugin, Department, MAX_OPEN_SLOTS, PalletSpot, PlayerCamera,
+        STARTING_OPEN_SLOTS, Shelf, ShopCounter, StationSlot,
     };
 
     const EYE_HEIGHT: f32 = 1.6;
@@ -187,6 +193,166 @@ mod tests {
             set_open_slots(&mut app, open_slots);
             assert_eq!(sections(&mut app), (0..open_slots).collect::<Vec<_>>());
         }
+    }
+
+    fn enter(app: &mut App, state: GameState) {
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(state);
+        app.update();
+    }
+
+    /// The offset of each new section's model and whether it can be seen.
+    fn sliding(app: &mut App) -> Vec<(Vec3, bool)> {
+        let mut models = app
+            .world_mut()
+            .query_filtered::<(&Transform, &Visibility), (With<SectionModel>, With<SlidingOut>)>();
+        models
+            .iter(app.world())
+            .map(|(at, visibility)| (at.translation, *visibility != Visibility::Hidden))
+            .collect()
+    }
+
+    /// Puts the camera at `eye`, looking `degrees` to the left of a slot.
+    fn look_beside(app: &mut App, eye: Vec3, slot: u8, degrees: f32) {
+        let target = station_slot(slot).translation.with_y(eye.y);
+        let mut at = Transform::from_translation(eye).looking_at(target, Vec3::Y);
+        at.rotate_y(degrees.to_radians());
+        let at = GlobalTransform::from(at);
+        let lens = PerspectiveProjection {
+            fov: 65_f32.to_radians(),
+            aspect_ratio: 16.0 / 9.0,
+            ..default()
+        };
+        let frustum = lens.compute_frustum(&at);
+        let mut cameras = app
+            .world_mut()
+            .query_filtered::<Entity, With<PlayerCamera>>();
+        let camera = cameras.iter(app.world()).next();
+        let camera = camera.unwrap_or_else(|| app.world_mut().spawn(PlayerCamera).id());
+        app.world_mut().entity_mut(camera).insert((at, frustum));
+    }
+
+    /// The player looks away from the station, far from it, and has just
+    /// bought sections until there are `open_slots`.
+    fn bought(open_slots: u8) -> App {
+        let mut app = warehouse();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            50,
+        )));
+        look_beside(&mut app, Vec3::new(0.0, 1.6, 8.0), 0, 180.0);
+        enter(&mut app, GameState::Shopping);
+        set_open_slots(&mut app, open_slots);
+        enter(&mut app, GameState::Playing);
+        app.update();
+        app
+    }
+
+    fn arriving(app: &mut App) -> Vec<u8> {
+        let mut sections = app.world_mut().query::<&ArrivingSection>();
+        let mut indices: Vec<u8> = sections.iter(app.world()).map(|s| s.index).collect();
+        indices.sort();
+        indices
+    }
+
+    /// How many of the new sections are on their way and can be seen.
+    fn seen(app: &mut App) -> usize {
+        sliding(app).iter().filter(|(_, seen)| *seen).count()
+    }
+
+    fn finish_sliding(app: &mut App) {
+        let mut updates = 0;
+        while !sliding(app).is_empty() {
+            assert!(sliding(app).iter().all(|(offset, _)| offset.y <= 0.0));
+            app.update();
+            updates += 1;
+            assert!(updates < 100, "the sections don't come to rest");
+        }
+    }
+
+    #[test]
+    fn bought_sections_wait_and_then_come_to_rest() {
+        let mut app = bought(5);
+        assert_eq!(sliding(&mut app), [(Vec3::ZERO, false); 2]);
+        assert_eq!(arriving(&mut app), [3, 4]);
+
+        look_beside(&mut app, Vec3::new(0.0, 1.6, 8.0), 3, 0.0);
+        app.update();
+        assert_eq!(seen(&mut app), 1);
+        assert_eq!(arriving(&mut app), [3, 4]);
+        // The first comes to rest before the second.
+        while arriving(&mut app).len() == 2 {
+            app.update();
+        }
+        assert_eq!(arriving(&mut app), [4]);
+        finish_sliding(&mut app);
+        assert!(arriving(&mut app).is_empty());
+
+        let mut models = app
+            .world_mut()
+            .query_filtered::<(&Transform, Option<&Visibility>), With<SectionModel>>();
+        assert_eq!(models.iter(app.world()).count(), 5);
+        for (at, visibility) in models.iter(app.world()) {
+            assert!(at.translation.length() < 1e-5);
+            assert_ne!(visibility, Some(&Visibility::Hidden));
+        }
+    }
+
+    #[test]
+    fn sections_from_a_save_are_in_place() {
+        let mut app = warehouse();
+        for state in [GameState::Menu, GameState::Playing] {
+            enter(&mut app, state);
+            for open_slots in [8, 3] {
+                set_open_slots(&mut app, open_slots);
+                assert!(sliding(&mut app).is_empty());
+                assert!(arriving(&mut app).is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn a_removed_section_no_longer_arrives() {
+        let mut app = bought(5);
+        set_open_slots(&mut app, 4);
+        assert_eq!(arriving(&mut app), [3]);
+    }
+
+    #[test]
+    fn a_section_near_the_screen_edge_starts() {
+        // The screen reaches about 49 degrees to the side.
+        let eye = Vec3::new(2.0, 1.6, 6.0);
+        for (degrees, starts) in [(47.0, 1), (-47.0, 1), (75.0, 0), (-75.0, 0)] {
+            let mut app = bought(4);
+            look_beside(&mut app, eye, 3, degrees);
+            app.update();
+            assert_eq!(seen(&mut app), starts, "at {degrees} degrees");
+        }
+    }
+
+    #[test]
+    fn a_section_near_the_player_starts_unseen() {
+        let slot = station_slot(3).translation.with_y(1.6);
+        for (distance, starts) in [(2.9, 1), (3.1, 0)] {
+            let mut app = bought(4);
+            look_beside(&mut app, slot + Vec3::Z * distance, 3, 180.0);
+            app.update();
+            assert_eq!(seen(&mut app), starts, "at {distance} metres");
+        }
+    }
+
+    #[test]
+    fn seeing_only_the_higher_section_starts_both_for_good() {
+        let mut app = bought(5);
+        // From the north, with slot 4 near the left edge and slot 3 beyond it.
+        let eye = Vec3::new(station_slot(4).translation.x, 1.6, -6.0);
+        look_beside(&mut app, eye, 4, -40.0);
+        app.update();
+        assert_eq!(seen(&mut app), 1);
+
+        look_beside(&mut app, eye, 4, 180.0);
+        finish_sliding(&mut app);
+        assert!(arriving(&mut app).is_empty());
     }
 
     /// Fills every place with a box, then looks at each from the floor.

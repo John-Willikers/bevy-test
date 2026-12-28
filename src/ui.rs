@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 mod hints;
 mod hud;
+mod loading;
 mod menu;
 pub mod style;
 mod toasts;
@@ -19,6 +20,7 @@ impl Plugin for UiPlugin {
             toasts::ToastsPlugin,
             hints::HintsPlugin,
             menu::MenuPlugin,
+            loading::LoadingPlugin,
             win::WinPlugin,
         ));
     }
