@@ -1,5 +1,6 @@
 //! Earning coins and buying upgrades at the shop counter.
 
+mod screen;
 mod upgrades;
 
 use bevy::prelude::*;
@@ -19,7 +20,8 @@ pub struct ShopPlugin;
 impl Plugin for ShopPlugin {
     fn build(&self, app: &mut App) {
         // In every state, because the last box also wins the game.
-        app.add_systems(Update, pay_for_work)
+        app.add_plugins(screen::plugin)
+            .add_systems(Update, pay_for_work)
             .add_observer(buy_upgrade);
     }
 }
@@ -49,6 +51,7 @@ fn buy_upgrade(
     mut levels: ResMut<UpgradeLevels>,
     mut bought: MessageWriter<UpgradeBought>,
     mut refused: MessageWriter<PurchaseRefused>,
+    cards: Query<(Entity, &screen::Card)>,
 ) {
     let kind = order.0;
     match buy(kind, &mut wallet, &mut levels) {
@@ -58,6 +61,9 @@ fn buy_upgrade(
         }
         Err(Refusal::TooExpensive) => {
             refused.write_default();
+            for (entity, _) in cards.iter().filter(|(_, card)| card.0 == kind) {
+                commands.entity(entity).insert(screen::Wobble::default());
+            }
         }
         // The shop has nothing left to sell here.
         Err(Refusal::MaxedOut) => {}
@@ -72,7 +78,8 @@ mod tests {
 
     fn shop() -> App {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, CorePlugin, ShopPlugin));
+        app.add_plugins((MinimalPlugins, StatesPlugin, CorePlugin, ShopPlugin))
+            .init_resource::<ButtonInput<KeyCode>>();
         app
     }
 

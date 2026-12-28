@@ -26,6 +26,7 @@ even in dev builds; physics is too slow otherwise. Later builds take seconds.
 | W A S D | Walk |
 | Shift | Run |
 | Space | Hop |
+| E | Shop, while at the counter |
 | Tab (hold) | Show progress by department |
 | Esc | Pause or resume |
 
@@ -55,6 +56,8 @@ Areas only talk to each other through the types and messages in `src/core.rs`.
 - `src/player.rs`: walking, looking around and pushing loose items aside
 - `src/ui.rs`: the menus and the in-game display; `src/ui/style.rs` has the
   shared panels, labels and buttons
+- `src/shop.rs`: earning coins and the shop; what the upgrades cost and do is in
+  `src/shop/upgrades.rs`
 - `src/warehouse.rs`: the room and everything that stands in it; the sizes and
   places are in `src/warehouse/layout.rs`
 - `src/test_scene.rs`: the temporary scene

@@ -17,7 +17,7 @@ impl Effect {
     pub fn text(self) -> String {
         match self {
             Self::OpenBoxes(count) => format!("{count} open boxes"),
-            Self::BasketCapacity(count) => format!("Carry {count} items"),
+            Self::BasketCapacity(count) => format!("{count} items"),
             Self::Speed(multiplier) => {
                 let faster = ((multiplier - 1.0) * 100.0).round();
                 if faster == 0.0 {
