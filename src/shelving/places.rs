@@ -4,7 +4,7 @@
 use avian3d::{dynamics::solver::islands::WakeBody, prelude::*};
 use bevy::prelude::*;
 
-use super::motion::{InArms, Wobble};
+use super::motion::{InArms, Landing, Wobble};
 use crate::{
     core::*,
     warehouse::{BOX_SIZE, clear_place},
@@ -55,6 +55,59 @@ impl Command for LiftBox {
     }
 }
 
+/// Sends the box from the player's arms to a place, which it takes at once.
+pub struct SendBox {
+    pub packing_box: Entity,
+    pub place: Entity,
+    /// Where it starts to slide in, relative to the place.
+    pub approach: Vec3,
+}
+
+impl Command for SendBox {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let start = world.get::<Transform>(self.packing_box).copied();
+        let from = world
+            .get::<InArms>(self.packing_box)
+            .and_then(|in_arms| in_arms.view);
+        if !move_box(world, self.packing_box, BoxPlace::At(self.place)) {
+            return;
+        }
+        let place = world.get::<Transform>(self.place).copied();
+        let mut entity = world.entity_mut(self.packing_box);
+        entity.insert((
+            Landing {
+                from,
+                place: place.unwrap_or_default(),
+                approach: self.approach,
+                seconds: 0.0,
+            },
+            ColliderDisabled,
+        ));
+        if let Some(start) = start {
+            entity.insert(start);
+        }
+    }
+}
+
+/// Ends the way of a box that was sent to a place.
+pub struct LandBox(pub Entity);
+
+impl Command for LandBox {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let landing = world
+            .get_entity_mut(self.0)
+            .ok()
+            .and_then(|mut entity| entity.take::<Landing>());
+        if let Some(landing) = landing {
+            come_to_rest(world, self.0, landing.place);
+        }
+    }
+}
+
 /// Tells whether it did.
 fn move_box(world: &mut World, packing_box: Entity, place: BoxPlace) -> bool {
     if world.get::<PackingBox>(packing_box).is_none() {
@@ -77,7 +130,7 @@ fn move_box(world: &mut World, packing_box: Entity, place: BoxPlace) -> bool {
     leave_place(world, packing_box);
     set_occupant(world, place, packing_box);
     let mut entity = world.entity_mut(packing_box);
-    entity.remove::<(InArms, Wobble)>();
+    entity.remove::<(InArms, Landing, Wobble)>();
     match place {
         BoxPlace::Arms => {
             let from = entity.get::<Transform>().copied().unwrap_or_default();

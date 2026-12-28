@@ -1,7 +1,9 @@
-//! How boxes move: into the player's arms, along with the view, and wobbling.
+//! How boxes move: into the player's arms, along with the view, into a place,
+//! and wobbling.
 
 use bevy::prelude::*;
 
+use super::places::LandBox;
 use crate::core::*;
 
 /// Where the player holds the box at its full size, relative to the eyes:
@@ -14,6 +16,11 @@ const HOLD_TILT: f32 = 0.12;
 const HELD_SCALE: f32 = 0.2;
 /// Seconds a box takes to reach the player's arms.
 const LIFT_TIME: f32 = 0.35;
+
+/// Seconds a box takes from the arms to just in front of its place, and from
+/// there into the place, with a small bounce at the end.
+const REACH_TIME: f32 = 0.25;
+const SLIDE_TIME: f32 = 0.4;
 
 /// Seconds a wobble lasts, how far it turns in radians, and its speed.
 const WOBBLE_TIME: f32 = 0.4;
@@ -106,6 +113,54 @@ pub fn hold_box(
         }
         in_arms.view = Some(view);
         *transform = view.in_world();
+    }
+}
+
+/// The box is on its way from the player's arms into a place, which is taken
+/// already. It isn't solid until it has landed.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct Landing {
+    /// What the player saw of the box when letting go of it.
+    pub from: Option<View>,
+    pub place: Transform,
+    /// Where it starts to slide, relative to the place.
+    pub approach: Vec3,
+    pub seconds: f32,
+}
+
+impl Landing {
+    /// `None` once it has landed.
+    fn current(&self) -> Option<Transform> {
+        let reach_time = if self.from.is_some() { REACH_TIME } else { 0.0 };
+        let before = |approach: Vec3| {
+            Transform::from_translation(self.place.transform_point(approach))
+                .with_rotation(self.place.rotation)
+        };
+        if let Some(from) = &self.from
+            && self.seconds < reach_time
+        {
+            let goal = View::pose_of(&from.eye, &before(self.approach));
+            let t = EaseFunction::SineInOut.sample_clamped(self.seconds / reach_time);
+            return Some(from.towards(&goal, 1.0, t).in_world());
+        }
+        let t = (self.seconds - reach_time) / SLIDE_TIME;
+        let left = 1.0 - EaseFunction::BounceOut.sample_clamped(t);
+        (t < 1.0).then(|| before(self.approach * left))
+    }
+}
+
+/// Only runs while playing, so a box waits in the air during a pause.
+pub fn move_landing_boxes(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut boxes: Query<(Entity, &mut Landing, &mut Transform)>,
+) {
+    for (entity, mut landing, mut transform) in &mut boxes {
+        landing.seconds += time.delta_secs();
+        match landing.current() {
+            Some(current) => *transform = current,
+            None => commands.queue(LandBox(entity)),
+        }
     }
 }
 
@@ -217,5 +272,31 @@ mod tests {
             scale: 1.0,
         };
         assert!(there.in_world().translation.distance(place.translation) < 1e-5);
+    }
+
+    #[test]
+    fn a_landing_box_moves_smoothly_and_ends_in_its_place() {
+        let eye = Transform::from_xyz(0.0, 1.6, 2.0);
+        let view = View::held(eye);
+        let mut landing = Landing {
+            from: Some(view),
+            place: Transform::from_xyz(0.5, 1.3, 0.2),
+            approach: Vec3::Z * 0.4,
+            seconds: 0.0,
+        };
+        let start = landing.current().unwrap();
+        assert!(start.translation.distance(view.in_world().translation) < 1e-5);
+        assert!((start.scale.x - HELD_SCALE).abs() < 1e-5);
+
+        let mut last = start;
+        while let Some(current) = landing.current() {
+            assert!(current.translation.distance(last.translation) < 0.15);
+            // Never through the back of the shelf.
+            assert!(current.translation.z >= landing.place.translation.z - 1e-5);
+            last = current;
+            landing.seconds += 0.01;
+        }
+        assert!(last.translation.distance(landing.place.translation) < 0.02);
+        assert!((last.scale.x - 1.0).abs() < 1e-5);
     }
 }

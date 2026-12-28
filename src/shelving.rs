@@ -8,6 +8,7 @@
 // Systems ask for everything they need as parameters.
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
+mod ghost;
 mod motion;
 mod places;
 mod rules;
@@ -18,33 +19,43 @@ use bevy::{camera::visibility::VisibilitySystems, prelude::*};
 
 use crate::core::*;
 use motion::Wobble;
-use places::LiftBox;
+use places::{LandBox, LiftBox, SendBox};
 // For loading a saved game.
 #[allow(unused_imports)]
 pub use places::{BoxPlace, PutBox};
+
+/// Where a box starts to slide in, relative to a spot on a shelf: just in
+/// front of the shelf.
+const BEFORE_SHELF: Vec3 = Vec3::new(0.0, 0.0, 0.42);
 
 pub struct ShelvingPlugin;
 
 impl Plugin for ShelvingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            PostUpdate,
-            (
-                use_hands.run_if(in_state(GameState::Playing)),
+        let playing = in_state(GameState::Playing);
+        app.add_systems(Startup, ghost::spawn_ghost)
+            .add_systems(
+                PostUpdate,
                 (
-                    motion::wobble_boxes,
-                    motion::hold_box,
-                    motion::show_held_box,
-                ),
+                    use_hands.run_if(playing.clone()),
+                    motion::move_landing_boxes.run_if(playing),
+                    (
+                        motion::wobble_boxes,
+                        motion::hold_box,
+                        motion::show_held_box,
+                        ghost::show_ghost,
+                    ),
+                )
+                    .chain()
+                    .before(TransformSystems::Propagate)
+                    .before(VisibilitySystems::VisibilityPropagate),
             )
-                .chain()
-                .before(TransformSystems::Propagate)
-                .before(VisibilitySystems::VisibilityPropagate),
-        );
+            // Whatever comes next, like saving, finds all boxes in place.
+            .add_systems(OnExit(GameState::Playing), land_boxes);
     }
 }
 
-/// Left click lifts a box.
+/// Left click lifts a box, right click places it.
 fn use_hands(
     mut commands: Commands,
     state: Res<State<GameState>>,
@@ -54,12 +65,37 @@ fn use_hands(
     boxes: Query<Ref<PackingBox>>,
     station_slots: Query<(&StationSlot, &Transform)>,
     box_spots: Query<&BoxSpot>,
+    shelves: Query<&Shelf>,
+    mut rejected: MessageWriter<BoxRejected>,
 ) {
     // The click that leaves a menu or the shop is not meant for a box.
     if state.is_changed() {
         return;
     }
-    if carried_box.0.is_none() && buttons.just_pressed(MouseButton::Left) {
+    if let Some(entity) = carried_box.0 {
+        if !buttons.just_pressed(MouseButton::Right) {
+            return;
+        }
+        if let LookTarget::BoxSpot(place) = *look_target
+            && let Ok(packing_box) = boxes.get(entity)
+            && let Ok(shelf) = box_spots
+                .get(place)
+                .and_then(|spot| shelves.get(spot.shelf))
+        {
+            if rules::belongs_in(&packing_box, shelf.department) {
+                commands.queue(SendBox {
+                    packing_box: entity,
+                    place,
+                    approach: BEFORE_SHELF,
+                });
+            } else {
+                rejected.write(BoxRejected {
+                    packing_box: entity,
+                    spot: place,
+                });
+            }
+        }
+    } else if buttons.just_pressed(MouseButton::Left) {
         let LookTarget::Box(entity) = *look_target else {
             return;
         };
@@ -80,5 +116,11 @@ fn use_hands(
         {
             commands.entity(entity).insert(Wobble::new(*place));
         }
+    }
+}
+
+fn land_boxes(mut commands: Commands, boxes: Query<Entity, With<motion::Landing>>) {
+    for entity in &boxes {
+        commands.queue(LandBox(entity));
     }
 }

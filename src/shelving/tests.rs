@@ -319,3 +319,156 @@ fn what_stood_on_a_lifted_box_falls() {
     let after = transform(&app, loaf).translation.y;
     assert!(after < before - 0.15, "from {before} to {after}");
 }
+
+fn box_spot(app: &mut App, department: Department, shelf: u8, level: u8) -> Entity {
+    let shelf = find::<Shelf>(app, |found| {
+        found.department == department && found.index == shelf
+    });
+    find::<BoxSpot>(app, |spot| spot.shelf == shelf && spot.level == level)
+}
+
+fn on_shelf(app: &App, spot: Entity) -> Option<Entity> {
+    app.world().get::<BoxSpot>(spot).unwrap().packing_box
+}
+
+/// The material and transform of the ghost, if it is there to see.
+fn ghost(app: &mut App) -> Option<(Handle<StandardMaterial>, Transform)> {
+    let mut query = app.world_mut().query_filtered::<(
+        &MeshMaterial3d<StandardMaterial>,
+        &Transform,
+        &Visibility,
+    ), With<ghost::Ghost>>();
+    let (material, transform, visibility) = query.single(app.world()).unwrap();
+    (*visibility != Visibility::Hidden).then(|| (material.0.clone(), *transform))
+}
+
+fn rejections(app: &App) -> usize {
+    let messages = app.world().resource::<Messages<BoxRejected>>();
+    messages.get_cursor().read(messages).count()
+}
+
+#[test]
+fn a_box_goes_to_any_free_spot_of_its_own_department_and_stays_there() {
+    let mut app = test_app();
+    for (shelf, level) in [(0, 0), (1, 5), (0, 3)] {
+        let packing_box = spawn_box(&mut app, 24 + shelf + level, true);
+        put(&mut app, packing_box, BoxPlace::Arms);
+        let spot = box_spot(&mut app, Department::Pantry, shelf, level);
+        look_at(&mut app, spot);
+        let place = transform(&app, spot);
+        assert_eq!(ghost(&mut app).unwrap().1, place);
+
+        click(&mut app, MouseButton::Right);
+        assert_eq!(carried(&app), None);
+        assert_eq!(on_shelf(&app, spot), Some(packing_box));
+        assert!(ghost(&mut app).is_none());
+        step(&mut app, SECOND);
+        assert_eq!(transform(&app, packing_box), place);
+        let entity = app.world().entity(packing_box);
+        assert!(!entity.contains::<ColliderDisabled>());
+        assert_eq!(entity.get::<Collider>().unwrap().scale(), Vec3::ONE);
+        assert_eq!(entity.get::<Position>().unwrap().0, place.translation);
+
+        click(&mut app, MouseButton::Left);
+        assert_eq!(
+            *app.world().resource::<LookTarget>(),
+            LookTarget::Box(packing_box)
+        );
+        assert_eq!(carried(&app), None, "a shelved box can't be lifted");
+        assert_eq!(rejections(&app), 0);
+    }
+}
+
+#[test]
+fn another_department_refuses_the_box_and_the_ghost_wobbles() {
+    let mut app = test_app();
+    let packing_box = spawn_box(&mut app, 0, true);
+    put(&mut app, packing_box, BoxPlace::Arms);
+    let own = box_spot(&mut app, Department::Produce, 0, 2);
+    look_at(&mut app, own);
+    let (welcome, _) = ghost(&mut app).unwrap();
+
+    let spot = box_spot(&mut app, Department::Toys, 0, 2);
+    look_at(&mut app, spot);
+    let (refused, still) = ghost(&mut app).unwrap();
+    assert_ne!(welcome, refused);
+    click(&mut app, MouseButton::Right);
+    assert_eq!(rejections(&app), 1);
+    step(&mut app, 3);
+    assert_ne!(ghost(&mut app).unwrap().1, still);
+    step(&mut app, SECOND);
+    assert_eq!(ghost(&mut app).unwrap().1, still);
+    assert_eq!(carried(&app), Some(packing_box));
+    assert_eq!(on_shelf(&app, spot), None);
+}
+
+#[test]
+fn a_taken_spot_and_the_floor_and_the_station_refuse_the_box() {
+    let mut app = test_app();
+    let shelved = spawn_box(&mut app, 0, true);
+    let spot = box_spot(&mut app, Department::Produce, 0, 2);
+    put(&mut app, shelved, BoxPlace::At(spot));
+    let packing_box = spawn_box(&mut app, 1, true);
+    put(&mut app, packing_box, BoxPlace::Arms);
+
+    let slot = station_slot(&mut app, 0);
+    for place in [spot, slot] {
+        look_at(&mut app, place);
+        click(&mut app, MouseButton::Right);
+        assert_eq!(carried(&app), Some(packing_box));
+        assert!(ghost(&mut app).is_none());
+    }
+    *camera(&mut app) = Transform::from_xyz(5.0, 1.6, 7.0).looking_to(Vec3::NEG_Y, Vec3::X);
+    step(&mut app, 2);
+    click(&mut app, MouseButton::Right);
+    assert_eq!(carried(&app), Some(packing_box));
+    assert_eq!(on_shelf(&app, spot), Some(shelved));
+    assert_eq!(in_slot(&app, slot), None);
+}
+
+#[test]
+fn a_loose_item_on_the_board_moves_out_of_the_way() {
+    let mut app = test_app();
+    let spot = box_spot(&mut app, Department::Produce, 1, 3);
+    let place = transform(&app, spot);
+    let item = app
+        .world_mut()
+        .run_system_cached_with(
+            |In(at): In<Transform>, mut commands: Commands, assets: Res<ItemAssets>| {
+                spawn_item(&mut commands, &assets, ItemKind(12), at)
+            },
+            Transform::from_translation(place.translation + Vec3::Y * 0.09),
+        )
+        .unwrap();
+    step(&mut app, 3 * SECOND);
+    assert!(
+        transform(&app, item)
+            .translation
+            .distance(place.translation)
+            < 0.2
+    );
+
+    let packing_box = spawn_box(&mut app, 0, true);
+    put(&mut app, packing_box, BoxPlace::Arms);
+    look_at(&mut app, spot);
+    click(&mut app, MouseButton::Right);
+    step(&mut app, 3 * SECOND);
+    assert_eq!(on_shelf(&app, spot), Some(packing_box));
+    let at = transform(&app, item).translation;
+    assert!(at.y < 0.2 && at.distance(place.translation) > 1.0, "{at}");
+}
+
+#[test]
+fn a_pause_lands_the_box() {
+    let mut app = test_app();
+    let packing_box = spawn_box(&mut app, 0, true);
+    put(&mut app, packing_box, BoxPlace::Arms);
+    let spot = box_spot(&mut app, Department::Produce, 0, 4);
+    look_at(&mut app, spot);
+    click(&mut app, MouseButton::Right);
+    step(&mut app, 5);
+    assert_ne!(transform(&app, packing_box), transform(&app, spot));
+    enter(&mut app, GameState::Paused);
+    step(&mut app, 1);
+    assert_eq!(transform(&app, packing_box), transform(&app, spot));
+}
