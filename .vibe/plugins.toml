@@ -1,3 +1,9 @@
 # Vibe IDE plugins this project enables (see docs/plugins.md).
 # Settings -> Plugins edits this file and commits it.
-enabled = []
+enabled = ["bevy"]
+
+[plugin.bevy]
+version = "0.1.2"
+commit = "cd7e75b30ce1bfa4fd75cd58af1fb00f2c80ae87"
+source = "https://github.com/John-Willikers/vibe-bevy"
+enabled_at = "2026-12-27T22:57:48-06:00"
