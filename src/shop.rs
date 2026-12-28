@@ -8,9 +8,7 @@ use bevy::prelude::*;
 use crate::core::*;
 use upgrades::{Refusal, buy};
 
-// For loading a save.
-#[allow(unused_imports)]
-pub use upgrades::apply_upgrades;
+pub use upgrades::{Effect, Upgrade, apply_upgrades};
 
 pub const COINS_PER_BOX: u32 = 10;
 pub const COINS_PER_DEPARTMENT: u32 = 50;
@@ -21,12 +19,17 @@ impl Plugin for ShopPlugin {
     fn build(&self, app: &mut App) {
         // In every state, because the last box also wins the game.
         app.add_plugins(screen::plugin)
-            .add_systems(Update, pay_for_work)
+            .add_systems(Last, pay_for_work.in_set(PayForWork))
             .add_observer(buy_upgrade);
         #[cfg(debug_assertions)]
         app.add_systems(Update, give_debug_coins);
     }
 }
+
+/// Pays for the boxes shelved in this frame, in `Last`. So at the end of a
+/// frame, when the game is saved, the coins always match the shelves.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PayForWork;
 
 fn pay_for_work(
     mut shelved: MessageReader<BoxShelved>,

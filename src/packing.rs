@@ -28,7 +28,7 @@ pub use motion::packed_place;
 #[cfg(debug_assertions)]
 pub use rules::MAX_BOXES;
 // Set `BoxSupply::paused` while boxes are being replaced.
-#[allow(unused_imports)] // For saving.
+#[allow(unused_imports)] // Only tests do so far.
 pub use supply::BoxSupply;
 
 pub struct PackingPlugin;
@@ -55,7 +55,6 @@ impl Plugin for PackingPlugin {
 /// at most [`BOX_CAPACITY`], and puts the box in its slot or spot, if any.
 ///
 /// [`Progress`]: crate::core::Progress
-#[allow(dead_code)] // For saving.
 pub fn restore_packing_box(
     commands: &mut Commands,
     assets: &PackingBoxAssets,

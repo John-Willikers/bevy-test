@@ -27,6 +27,7 @@ impl Plugin for CorePlugin {
     fn build(&self, app: &mut App) {
         app.init_state::<GameState>()
             .init_resource::<GameStart>()
+            .init_resource::<SaveStatus>()
             .init_resource::<Basket>()
             .init_resource::<CarriedBox>()
             .init_resource::<Progress>()
@@ -75,6 +76,19 @@ pub enum GameStart {
     /// Whoever sets this puts the items back, restores the progress and
     /// enters `Playing`. The spawning area only keeps the cover up.
     SavedGame,
+}
+
+/// Whether there is a game to continue, for the main menu. `save.rs` sets it
+/// at the start.
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq, Reflect)]
+#[reflect(Resource)]
+pub enum SaveStatus {
+    #[default]
+    None,
+    /// [`GameStart::SavedGame`] can be loaded.
+    Ready,
+    /// There is a file, but the game can't go on from it. It is kept.
+    Damaged,
 }
 
 // ---------------------------------------------------------------------------

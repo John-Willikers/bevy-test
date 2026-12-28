@@ -22,7 +22,7 @@ const FIELD_OF_VIEW: f32 = 65.0;
 const MOUSE_SENSITIVITY: f32 = 0.002;
 /// How far the player can look up and down. Short of straight up, where
 /// turning would spin the view.
-const MAX_PITCH: f32 = 85.0 * std::f32::consts::PI / 180.0;
+pub const MAX_PITCH: f32 = 85.0 * std::f32::consts::PI / 180.0;
 
 /// Turn off for a perfectly steady view.
 const HEAD_BOB: bool = true;

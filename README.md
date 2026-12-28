@@ -38,6 +38,22 @@ even in dev builds; physics is too slow otherwise. Later builds take seconds.
 | Tab (hold) | Show progress by department |
 | Esc | Pause or resume |
 
+### The saved game
+
+The game saves itself every minute, on pause, after a purchase and on exit.
+Continue in the main menu goes on from there. There is one saved game,
+`save.json` in this folder:
+
+| System | Folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\Warehouse Tidy-Up` |
+| macOS | `~/Library/Preferences/Warehouse Tidy-Up` |
+| Linux | `~/.config/Warehouse Tidy-Up` |
+
+Set the environment variable `WAREHOUSE_SAVE_FOLDER` to use another folder, for
+example to try something without touching your own game. A file that can't be
+read is kept as `save-damaged-1.json`. The web build doesn't save.
+
 ### From Vibe IDE
 
 The Run button has these targets (`.vibe/run.toml`):
@@ -78,6 +94,8 @@ Areas only talk to each other through the types and messages in `src/core.rs`.
   places are in `src/warehouse/layout.rs`
 - `src/spawning.rs`: makes the mess while the game loads; the places of the
   items are decided in `src/spawning/layout.rs`
+- `src/save.rs`: saving and continuing; what is in the file, and which files are
+  accepted, is in `src/save/format.rs`
 - `src/audio.rs`: sounds, music and celebration effects, all made in code; in
   debug builds the number row sends the messages that set them off
   (`src/audio/debug_keys.rs`)
