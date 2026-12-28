@@ -37,11 +37,26 @@ impl ItemDef {
         match self.shape {
             ColliderShape::Cuboid => Collider::cuboid(x, y, z),
             ColliderShape::Sphere => Collider::sphere(radius),
-            ColliderShape::Cylinder => Collider::cylinder(radius, y),
-            ColliderShape::Cone => Collider::cone(radius, y),
+            ColliderShape::Cylinder => faceted(radius, radius, y),
+            ColliderShape::Cone => faceted(radius, 0.0, y),
             ColliderShape::Capsule => Collider::capsule(radius, y - x),
         }
     }
+}
+
+/// A cylinder or cone with flat sides. A truly round one never comes to rest
+/// on its side: the physics engine keeps it creeping across the floor.
+fn faceted(bottom_radius: f32, top_radius: f32, height: f32) -> Collider {
+    const SIDES: usize = 12;
+
+    let points: Vec<Vec3> = (0..SIDES)
+        .flat_map(|side| {
+            let (sin, cos) = (std::f32::consts::TAU * side as f32 / SIDES as f32).sin_cos();
+            [(bottom_radius, -0.5), (top_radius, 0.5)]
+                .map(|(radius, y)| Vec3::new(radius * cos, height * y, radius * sin))
+        })
+        .collect();
+    Collider::convex_hull(&points).expect("the points span a solid")
 }
 
 impl ItemKind {

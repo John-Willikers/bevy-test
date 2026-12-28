@@ -299,7 +299,7 @@ pub fn spawn_item(
             transform,
             RigidBody::Dynamic,
             assets.collider(kind),
-            // Stops round items from rolling on and on.
+            // Slows rolling items down, so they come to rest soon.
             AngularDamping(1.0),
         ))
         .id()
@@ -307,7 +307,9 @@ pub fn spawn_item(
 
 #[cfg(test)]
 mod tests {
-    use bevy::mesh::VertexAttributeValues;
+    use std::time::Duration;
+
+    use bevy::{mesh::VertexAttributeValues, time::TimeUpdateStrategy};
 
     use super::*;
 
@@ -374,8 +376,7 @@ mod tests {
             let mesh = build_mesh(&[Part::new(shape, size, Color::WHITE)]);
             let (positions, normals) = (positions(&mesh), normals(&mesh));
             let indices: Vec<usize> = mesh.indices().unwrap().iter().collect();
-            for triangle in indices.chunks_exact(3) {
-                let [a, b, c] = [triangle[0], triangle[1], triangle[2]];
+            for [a, b, c] in indices.as_chunks::<3>().0.iter().copied() {
                 let face = (positions[b] - positions[a]).cross(positions[c] - positions[a]);
                 let normal = normals[a] + normals[b] + normals[c];
                 assert!(
@@ -439,5 +440,67 @@ mod tests {
         let (item, body, ..) = items.single(app.world()).unwrap();
         assert_eq!(item.kind, ItemKind(5));
         assert_eq!(*body, RigidBody::Dynamic);
+    }
+
+    /// Drops one of each kind, tilted, on a flat floor.
+    #[test]
+    fn dropped_items_come_to_rest_on_the_floor() {
+        const SECONDS: u32 = 15;
+
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            TransformPlugin,
+            AssetPlugin::default(),
+            bevy::world_serialization::WorldSerializationPlugin,
+        ))
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .add_plugins((PhysicsPlugins::default(), ModelsPlugin))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+            1.0 / 64.0,
+        )))
+        .add_systems(
+            Startup,
+            |mut commands: Commands, assets: Res<ItemAssets>| {
+                commands.spawn((
+                    RigidBody::Static,
+                    Collider::cuboid(100.0, 1.0, 100.0),
+                    Transform::from_xyz(0.0, -0.5, 0.0),
+                ));
+                for kind in ItemKind::all() {
+                    let index = kind.0 as f32;
+                    let transform = Transform::from_xyz(
+                        (index % 10.0) * 2.0,
+                        1.0,
+                        (index / 10.0).floor() * 2.0,
+                    )
+                    .with_rotation(Quat::from_euler(
+                        EulerRot::XYZ,
+                        0.3,
+                        index,
+                        0.2,
+                    ));
+                    spawn_item(&mut commands, &assets, kind, transform);
+                }
+            },
+        );
+        app.finish();
+        app.cleanup();
+        for _ in 0..SECONDS * 64 {
+            app.update();
+        }
+
+        let mut items = app
+            .world_mut()
+            .query::<(&Item, &Transform, &LinearVelocity, Has<Sleeping>)>();
+        let mut restless = Vec::new();
+        for (item, transform, velocity, asleep) in items.iter(app.world()) {
+            let height = transform.translation.y;
+            if !asleep || !(0.02..0.2).contains(&height) {
+                restless.push((item.kind.name(), height, velocity.length()));
+            }
+        }
+        assert!(restless.is_empty(), "still moving: {restless:?}");
     }
 }
