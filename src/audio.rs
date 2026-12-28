@@ -1,6 +1,8 @@
 //! Sounds, music and celebration effects. Everything here only reacts to the
 //! shared messages and [`GameState`](crate::core::GameState).
 
+#[cfg(debug_assertions)]
+mod debug_keys;
 mod effects;
 mod music;
 mod sfx;
@@ -19,6 +21,8 @@ impl Plugin for AudioPlugin {
                 Last,
                 follow_global_volume.run_if(resource_changed::<GlobalVolume>),
             );
+        #[cfg(debug_assertions)]
+        app.add_plugins(debug_keys::plugin);
     }
 }
 

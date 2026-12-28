@@ -50,6 +50,19 @@ impl Sfx {
         Self::Jingle,
     ];
 
+    /// The shortest time between two starts of this sound, in milliseconds.
+    /// Requests in between are dropped: many items at once are one pop.
+    fn gap(self) -> u64 {
+        match self {
+            Self::Pop | Self::Plink => 60,
+            Self::Chime | Self::Thunk => 120,
+            Self::Boop | Self::Coins => 250,
+            Self::Tape => 400,
+            Self::Purchase => 600,
+            Self::Jingle => 1_500,
+        }
+    }
+
     fn clips(self) -> Vec<Clip> {
         match self {
             Self::Pop => POP_PITCHES.into_iter().map(pop).collect(),
@@ -67,7 +80,7 @@ impl Sfx {
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<SfxBank>()
-        .add_systems(Update, (play_sounds, remove_finished_sounds));
+        .add_systems(Update, (remove_finished_sounds, play_sounds).chain());
 }
 
 /// The variants of each sound, indexed by [`Sfx`], with their lengths.
@@ -97,7 +110,28 @@ impl FromWorld for SfxBank {
 /// A sound effect that is playing.
 #[derive(Component)]
 struct PlayingSfx {
-    remaining: Duration,
+    sfx: Sfx,
+    age: Duration,
+    life: Duration,
+}
+
+/// How loud to start a sound, given the ages of the ones of its kind that are
+/// still playing, or `None` to leave it out. In a quick series each sound is
+/// softer than on its own, so that together they don't get much louder.
+fn volume_among(sfx: Sfx, ages: impl Iterator<Item = Duration>) -> Option<f32> {
+    /// Older sounds have mostly faded away.
+    const RECENT: Duration = Duration::from_millis(350);
+
+    let mut recent = 0;
+    for age in ages {
+        if age < Duration::from_millis(sfx.gap()) {
+            return None;
+        }
+        if age < RECENT {
+            recent += 1;
+        }
+    }
+    Some(1.0 / (1.0 + 0.3 * recent as f32))
 }
 
 /// All messages that make a sound.
@@ -153,17 +187,24 @@ fn play_sounds(
     mut messages: SoundMessages,
     mut pops: Local<usize>,
     bank: Res<SfxBank>,
+    playing: Query<&PlayingSfx>,
 ) {
     for (sfx, variant) in messages.sounds(&mut pops) {
+        let same = playing.iter().filter(|playing| playing.sfx == sfx);
+        let Some(volume) = volume_among(sfx, same.map(|playing| playing.age)) else {
+            continue;
+        };
         let variants = &bank.0[sfx as usize];
         let (clip, duration) = &variants[variant % variants.len()];
         commands.spawn((
             Name::new(format!("{sfx:?} sound")),
             AudioPlayer(clip.clone()),
-            PlaybackSettings::ONCE.with_volume(Volume::Linear(1.0)),
+            PlaybackSettings::ONCE.with_volume(Volume::Linear(volume)),
             PlayingSfx {
+                sfx,
+                age: Duration::ZERO,
                 // Some extra for the time it takes to start.
-                remaining: *duration + Duration::from_millis(300),
+                life: *duration + Duration::from_millis(300),
             },
         ));
     }
@@ -177,8 +218,8 @@ fn remove_finished_sounds(
     mut playing: Query<(Entity, &mut PlayingSfx)>,
 ) {
     for (entity, mut sfx) in &mut playing {
-        sfx.remaining = sfx.remaining.saturating_sub(time.delta());
-        if sfx.remaining.is_zero() {
+        sfx.age += time.delta();
+        if sfx.age >= sfx.life {
             commands.entity(entity).despawn();
         }
     }
@@ -500,6 +541,89 @@ mod tests {
                 app.update();
             }
             assert!(playing(&mut app).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_quick_series_is_thinned_out_and_gets_softer() {
+        let mut app = test_app();
+        for _ in 0..50 {
+            app.world_mut().write_message(ItemPickedUp {
+                item: Entity::PLACEHOLDER,
+                kind: ItemKind(0),
+            });
+            app.update();
+        }
+        let mut volumes: Vec<_> = app
+            .world_mut()
+            .query::<(&PlayingSfx, &PlaybackSettings)>()
+            .iter(app.world())
+            .map(|(sfx, settings)| (sfx.age, settings.volume.to_linear()))
+            .collect();
+        volumes.sort_by_key(|(age, _)| *age);
+        // The pops of the last 0.43 seconds, 0.06 seconds apart.
+        assert!((6..=8).contains(&volumes.len()), "{volumes:?}");
+        assert!(volumes[0].1 < 0.5, "{volumes:?}");
+    }
+
+    /// Mixes what the game would play, as the sound card does.
+    #[test]
+    fn everything_at_once_does_not_distort() {
+        let entity = Entity::PLACEHOLDER;
+        let kind = ItemKind(0);
+        let (item, packing_box) = (entity, entity);
+        // Holding to collect; holding to pack; and all messages in every frame.
+        for (scene, limit) in [(0, 0.35), (1, 0.45), (2, 1.0)] {
+            let mut app = test_app();
+            let mut mix = vec![0.0_f32; RATE as usize * 10];
+            for frame in 0..200_usize {
+                let world = app.world_mut();
+                let packed = ItemPacked {
+                    item,
+                    kind,
+                    packing_box,
+                    count: frame / 4 % BOX_CAPACITY + 1,
+                };
+                if scene != 1 {
+                    world.write_message(ItemPickedUp { item, kind });
+                }
+                if scene != 0 {
+                    world.write_message(packed);
+                }
+                if scene == 2 {
+                    world.write_message(ItemRejected { item, packing_box });
+                    world.write_message(BoxFilled { packing_box, kind });
+                    world.write_message(BoxTaped { packing_box, kind });
+                    world.write_message(BoxShelved { packing_box, kind });
+                    world.write_message(CoinsEarned { amount: 1 });
+                    world.write_message(UpgradeBought {
+                        kind: UpgradeKind::Shoes,
+                    });
+                    world.write_message(DepartmentCompleted {
+                        department: Department::Toys,
+                    });
+                }
+                app.update();
+
+                let start = (frame as f32 * FRAME.as_secs_f32() * RATE as f32) as usize;
+                let mut query = app
+                    .world_mut()
+                    .query::<(&PlayingSfx, &AudioPlayer<Clip>, &PlaybackSettings)>();
+                let clips = app.world().resource::<Assets<Clip>>();
+                for (sfx, player, settings) in query.iter(app.world()) {
+                    if sfx.age.is_zero() {
+                        let volume = settings.volume.to_linear();
+                        let samples = &clips.get(&player.0).unwrap().samples;
+                        for (mixed, sample) in mix[start..].iter_mut().zip(samples.iter()) {
+                            *mixed += sample * volume;
+                        }
+                    }
+                }
+            }
+            // The music and ambience peak at 0.185 together.
+            let peak = mix.iter().fold(0.0_f32, |max, s| max.max(s.abs())) + 0.185;
+            assert!(peak < limit + 0.185, "scene {scene} peaks at {peak}");
+            assert!(peak < 1.0, "scene {scene} distorts: {peak}");
         }
     }
 

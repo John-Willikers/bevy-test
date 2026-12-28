@@ -42,3 +42,6 @@ Areas only talk to each other through the types and messages in `src/core.rs`.
 - `src/models.rs`: turns recipes into meshes and spawns items; the recipes are
   in `src/models/food.rs` and `src/models/household.rs`
 - `src/test_scene.rs`: the temporary scene
+- `src/audio.rs`: sounds, music and celebration effects, all made in code; in
+  debug builds the number row sends the messages that set them off
+  (`src/audio/debug_keys.rs`)
