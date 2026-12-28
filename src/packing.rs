@@ -129,7 +129,7 @@ mod test_support {
         );
     }
 
-    pub fn click(app: &mut App, button: MouseButton) {
+    pub fn click<T: Copy + Eq + std::hash::Hash + Send + Sync + 'static>(app: &mut App, button: T) {
         press(app, button);
         release(app, button);
     }

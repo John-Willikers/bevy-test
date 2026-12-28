@@ -1,4 +1,5 @@
-//! What the mouse does with a box at the station: the right button packs.
+//! What the mouse does with a box at the station: the right button packs, and
+//! the left one takes items back.
 
 use bevy::{ecs::system::SystemParam, prelude::*};
 
@@ -6,9 +7,9 @@ use super::{
     motion::{Hop, Wobble, packed_place},
     rules,
 };
-use crate::core::*;
+use crate::{carry::BasketShake, core::*};
 
-/// Seconds from the first item of a press to the second, long enough for a
+/// For packing and for taking back: seconds from the first item of a press to the second, long enough for a
 /// click to be about one item, and between the later ones.
 const HOLD_DELAY: f32 = 0.28;
 const HOLD_INTERVAL: f32 = 0.1;
@@ -17,7 +18,9 @@ pub fn plugin(app: &mut App) {
     app.add_systems(
         Update,
         (
-            use_right_button.run_if(in_state(GameState::Playing)),
+            (take_items_back, use_right_button)
+                .chain()
+                .run_if(in_state(GameState::Playing)),
             count_packed_items,
         )
             .chain()
@@ -192,6 +195,71 @@ fn use_right_button(
     }
 }
 
+/// The left button takes items out of the untaped box it is pressed on. It
+/// lifts taped ones, which `shelving.rs` does.
+fn take_items_back(
+    mut commands: Commands,
+    time: Res<Time>,
+    state: Res<State<GameState>>,
+    carried_box: Res<CarriedBox>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    look_target: Res<LookTarget>,
+    items: Query<&Item>,
+    mut boxes: Query<&mut PackingBox>,
+    mut basket: ResMut<Basket>,
+    mut shake: ResMut<BasketShake>,
+    mut picked_up: MessageWriter<ItemPickedUp>,
+    // The box, and the seconds until the next item.
+    mut press: Local<Option<(Entity, f32)>>,
+) {
+    if state.is_changed() || carried_box.0.is_some() || !buttons.pressed(MouseButton::Left) {
+        *press = None;
+        return;
+    }
+    let target = match *look_target {
+        LookTarget::Box(entity) => Some(entity),
+        _ => None,
+    };
+    let first = buttons.just_pressed(MouseButton::Left);
+    if first {
+        *press = target.map(|entity| (entity, 0.0));
+    }
+    let Some((entity, wait)) = &mut *press else {
+        return;
+    };
+    *wait -= time.delta_secs();
+    if *wait > 0.0 || target != Some(*entity) {
+        return;
+    }
+    let Ok(mut packing_box) = boxes.get_mut(*entity) else {
+        return;
+    };
+    if packing_box.taped || packing_box.items.is_empty() {
+        return;
+    }
+    if basket.is_full() {
+        shake.start();
+        *press = None;
+        return;
+    }
+    let Some(item) = rules::take_back(&mut packing_box) else {
+        return;
+    };
+    *wait = if first { HOLD_DELAY } else { HOLD_INTERVAL };
+    if basket.add(item) {
+        commands
+            .entity(item)
+            .remove::<(Packed, Hop)>()
+            .insert(Carried);
+        if let Ok(item_data) = items.get(item) {
+            picked_up.write(ItemPickedUp {
+                item,
+                kind: item_data.kind,
+            });
+        }
+    }
+}
+
 /// Counted afresh, so it is right however the boxes were changed.
 fn count_packed_items(boxes: Query<&PackingBox>, mut progress: ResMut<Progress>) {
     let counts = rules::count_packed(&boxes);
@@ -342,5 +410,86 @@ mod tests {
         assert!(contents(&app, boxes[0]).is_full());
         assert!(!contents(&app, boxes[0]).taped);
         assert_eq!(packed_count(&app), 12);
+    }
+
+    #[test]
+    fn a_left_click_takes_an_item_back_at_its_normal_size() {
+        let mut app = packing_app();
+        let boxes = station_boxes(&mut app);
+        let items = fill_basket(&mut app, &[0, 0]);
+        look_at_box(&mut app, boxes[0]);
+        press(&mut app, MouseButton::Right);
+        step(&mut app, SECOND);
+        release(&mut app, MouseButton::Right);
+        assert_eq!(packed_count(&app), 2);
+
+        click(&mut app, MouseButton::Left);
+        step(&mut app, SECOND);
+        assert_eq!(basket(&app).items, items[1..]);
+        assert_eq!(contents(&app, boxes[0]).items, items[..1]);
+        assert_eq!(packed_count(&app), 1);
+        let item = app.world().entity(items[1]);
+        assert!(item.contains::<Carried>());
+        assert!(!item.contains::<Packed>() && !item.contains::<ChildOf>());
+
+        // Dropped, it is an ordinary loose item again.
+        click(&mut app, KeyCode::KeyQ);
+        step(&mut app, SECOND);
+        let item = app.world().entity(items[1]);
+        assert_eq!(item.get::<Transform>().unwrap().scale, Vec3::ONE);
+        assert!(!item.contains::<RigidBodyDisabled>() && !item.contains::<ColliderDisabled>());
+    }
+
+    #[test]
+    fn holding_empties_the_box_which_loses_its_claim() {
+        let mut app = packing_app();
+        let boxes = station_boxes(&mut app);
+        fill_basket(&mut app, &[3; 12]);
+        look_at_box(&mut app, boxes[0]);
+        press(&mut app, MouseButton::Right);
+        step(&mut app, 2 * SECOND);
+        release(&mut app, MouseButton::Right);
+        assert!(contents(&app, boxes[0]).is_full());
+        press(&mut app, MouseButton::Left);
+        step(&mut app, 2 * SECOND);
+        release(&mut app, MouseButton::Left);
+        assert!(contents(&app, boxes[0]).items.is_empty());
+        assert_eq!(contents(&app, boxes[0]).kind, None);
+        assert_eq!(basket(&app).items.len(), 12);
+        assert_eq!(packed_count(&app), 0);
+
+        // The kind may use another box now.
+        look_at_box(&mut app, boxes[1]);
+        click(&mut app, MouseButton::Right);
+        assert_eq!(contents(&app, boxes[1]).kind, Some(ItemKind(3)));
+    }
+
+    #[test]
+    fn a_full_basket_takes_nothing_back() {
+        let mut app = packing_app();
+        let boxes = station_boxes(&mut app);
+        fill_basket(&mut app, &[3; 2]);
+        look_at_box(&mut app, boxes[0]);
+        click(&mut app, MouseButton::Right);
+        app.world_mut().resource_mut::<Basket>().capacity = 1;
+        press(&mut app, MouseButton::Left);
+        assert!(app.world().resource::<BasketShake>().is_shaking());
+        step(&mut app, SECOND);
+        assert_eq!(contents(&app, boxes[0]).items.len(), 1);
+        assert_eq!(basket(&app).items.len(), 1);
+    }
+
+    #[test]
+    fn a_taped_box_keeps_its_items() {
+        let mut app = packing_app();
+        let boxes = station_boxes(&mut app);
+        let items = fill_basket(&mut app, &[3]);
+        look_at_box(&mut app, boxes[0]);
+        click(&mut app, MouseButton::Right);
+        let mut packing_box = app.world_mut().get_mut::<PackingBox>(boxes[0]).unwrap();
+        packing_box.taped = true;
+        click(&mut app, MouseButton::Left);
+        assert_eq!(contents(&app, boxes[0]).items, items);
+        assert!(basket(&app).items.is_empty());
     }
 }
