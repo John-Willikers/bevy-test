@@ -225,7 +225,6 @@ fn card(upgrade: &Upgrade) -> impl Bundle {
     )
 }
 
-#[expect(clippy::too_many_arguments, reason = "one query for each part")]
 fn show_offers(
     mut commands: Commands,
     wallet: Res<Wallet>,

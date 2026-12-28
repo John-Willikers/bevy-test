@@ -23,6 +23,8 @@ impl Plugin for ShopPlugin {
         app.add_plugins(screen::plugin)
             .add_systems(Update, pay_for_work)
             .add_observer(buy_upgrade);
+        #[cfg(debug_assertions)]
+        app.add_systems(Update, give_debug_coins);
     }
 }
 
@@ -37,6 +39,20 @@ fn pay_for_work(
     for amount in boxes.chain(departments) {
         wallet.coins = wallet.coins.saturating_add(amount);
         earned.write(CoinsEarned { amount });
+    }
+}
+
+/// C gives coins, to try the upgrades. Only in debug builds.
+#[cfg(debug_assertions)]
+fn give_debug_coins(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut wallet: ResMut<Wallet>,
+    mut earned: MessageWriter<CoinsEarned>,
+) {
+    const AMOUNT: u32 = 100;
+    if keys.just_pressed(KeyCode::KeyC) {
+        wallet.coins = wallet.coins.saturating_add(AMOUNT);
+        earned.write(CoinsEarned { amount: AMOUNT });
     }
 }
 
@@ -147,5 +163,15 @@ mod tests {
         assert_eq!(app.world().resource::<Messages<UpgradeBought>>().len(), 1);
         let refused = app.world().resource::<Messages<PurchaseRefused>>();
         assert_eq!(refused.len(), 1);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn the_debug_key_gives_coins() {
+        let mut app = shop();
+        crate::ui::test_app::tap(&mut app, KeyCode::KeyC);
+        app.update();
+        assert_eq!(coins(&app), 100);
+        assert_eq!(amounts(&mut app), [100]);
     }
 }
