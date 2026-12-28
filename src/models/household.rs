@@ -5,6 +5,8 @@
 
 mod bathroom;
 mod kitchen;
+mod stationery;
+mod toys;
 
 use bevy::prelude::*;
 
@@ -16,6 +18,8 @@ pub fn recipe(kind: ItemKind) -> Vec<Part> {
     let parts = match kind.department() {
         Department::Kitchen => kitchen::recipe(kind.name()),
         Department::BathroomCleaning => bathroom::recipe(kind.name()),
+        Department::Toys => toys::recipe(kind.name()),
+        Department::StationeryGarden => stationery::recipe(kind.name()),
         _ => None,
     };
     let Some(mut parts) = parts else {
@@ -207,7 +211,10 @@ mod tests {
         ItemKind::all().filter(|kind| {
             matches!(
                 kind.department(),
-                Department::Kitchen | Department::BathroomCleaning
+                Department::Kitchen
+                    | Department::BathroomCleaning
+                    | Department::Toys
+                    | Department::StationeryGarden
             )
         })
     }
