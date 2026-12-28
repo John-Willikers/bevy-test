@@ -4,6 +4,8 @@
 // Each area starts using its part of the contract when it is built.
 #![allow(dead_code)]
 
+use std::time::Duration;
+
 use bevy::prelude::*;
 
 /// A full box holds this many items, all of one kind.
@@ -31,6 +33,7 @@ impl Plugin for CorePlugin {
             .init_resource::<UpgradeLevels>()
             .init_resource::<PackingStation>()
             .init_resource::<WalkSpeed>()
+            .init_resource::<PlayTime>()
             .add_message::<ItemPickedUp>()
             .add_message::<ItemPacked>()
             .add_message::<ItemRejected>()
@@ -47,9 +50,8 @@ impl Plugin for CorePlugin {
 
 #[derive(States, Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Reflect)]
 pub enum GameState {
-    Menu,
-    // The start state until the menu exists; then `Menu` becomes the default.
     #[default]
+    Menu,
     Playing,
     Shopping,
     Paused,
@@ -205,6 +207,15 @@ pub struct BoxSpot {
 #[reflect(Component)]
 pub struct ShopCounter;
 
+/// The parts of the floor where items can lie, as rectangles of world X and Z
+/// that don't overlap. An item whose centre is inside one is clear of the
+/// walls and everything that stands in the room, at every size of the station.
+#[derive(Resource, Debug, Default, Clone, Reflect)]
+#[reflect(Resource)]
+pub struct OpenFloor {
+    pub areas: Vec<Rect>,
+}
+
 // ---------------------------------------------------------------------------
 // Play resources
 
@@ -270,6 +281,11 @@ impl Progress {
             })
     }
 }
+
+/// How long the game has been played, without menus and pauses.
+#[derive(Resource, Debug, Default, Clone, Copy, Reflect)]
+#[reflect(Resource)]
+pub struct PlayTime(pub Duration);
 
 // ---------------------------------------------------------------------------
 // Upgrade resources
@@ -428,10 +444,7 @@ mod tests {
         app.update();
 
         let world = app.world();
-        assert_eq!(
-            *world.resource::<State<GameState>>().get(),
-            GameState::Playing
-        );
+        assert_eq!(*world.resource::<State<GameState>>().get(), GameState::Menu);
         assert_eq!(world.resource::<Basket>().capacity, 12);
         assert_eq!(world.resource::<PackingStation>().open_slots, 3);
         assert_eq!(world.resource::<WalkSpeed>().multiplier, 1.0);
