@@ -17,6 +17,8 @@ pub enum ColliderShape {
     Sphere,
     Cylinder,
     Cone,
+    /// Narrower at the bottom: 0.4 times the width at the top.
+    Taper,
     /// Needs a height of at least the width.
     Capsule,
 }
@@ -39,6 +41,7 @@ impl ItemDef {
             ColliderShape::Sphere => Collider::sphere(radius),
             ColliderShape::Cylinder => faceted(radius, radius, y),
             ColliderShape::Cone => faceted(radius, 0.0, y),
+            ColliderShape::Taper => faceted(radius * 0.4, radius, y),
             ColliderShape::Capsule => Collider::capsule(radius, y - x),
         }
     }
@@ -104,13 +107,13 @@ const fn item(
 pub static CATALOGUE: [ItemDef; KIND_COUNT] = [
     item("Apple", Produce, Sphere, [0.13, 0.13, 0.13]),
     item("Banana Bunch", Produce, Cuboid, [0.22, 0.10, 0.16]),
-    item("Carrot", Produce, Cone, [0.09, 0.26, 0.09]),
+    item("Carrot", Produce, Taper, [0.09, 0.26, 0.09]),
     item("Broccoli", Produce, Cylinder, [0.16, 0.18, 0.16]),
     item("Tomato", Produce, Cylinder, [0.13, 0.10, 0.13]),
     item("Eggplant", Produce, Capsule, [0.11, 0.25, 0.11]),
     item("Corn Cob", Produce, Capsule, [0.09, 0.27, 0.09]),
     item("Pumpkin", Produce, Cylinder, [0.24, 0.20, 0.24]),
-    item("Strawberry", Produce, Cone, [0.11, 0.13, 0.11]),
+    item("Strawberry", Produce, Taper, [0.11, 0.13, 0.11]),
     item("Pineapple", Produce, Cylinder, [0.14, 0.29, 0.14]),
     item("Watermelon Slice", Produce, Cuboid, [0.26, 0.15, 0.08]),
     item("Mushroom", Produce, Cylinder, [0.14, 0.13, 0.14]),
