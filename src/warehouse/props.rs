@@ -8,6 +8,7 @@ use crate::models::{Part, PartShape, build_mesh};
 pub const CREAM: Color = Color::srgb(0.98, 0.94, 0.86);
 pub const WOOD: Color = Color::srgb(0.87, 0.70, 0.52);
 pub const DARK_WOOD: Color = Color::srgb(0.70, 0.51, 0.37);
+pub const CARDBOARD: Color = Color::srgb(0.82, 0.64, 0.44);
 pub const CORAL: Color = Color::srgb(0.94, 0.58, 0.50);
 pub const MINT: Color = Color::srgb(0.66, 0.85, 0.78);
 pub const BUTTER: Color = Color::srgb(0.98, 0.83, 0.48);
