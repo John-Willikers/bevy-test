@@ -2,11 +2,17 @@
 //! pallet for finished boxes.
 
 use avian3d::prelude::*;
-use bevy::prelude::*;
+use bevy::{
+    camera::primitives::{Frustum, Sphere},
+    prelude::*,
+};
 
 use super::{layout::*, packing_box::place_target, props::*};
 use crate::{
-    core::{GameState, MAX_OPEN_SLOTS, PackingStation, PalletSpot, PlayerCamera, StationSlot},
+    core::{
+        ArrivingSection, GameState, MAX_OPEN_SLOTS, PackingStation, PalletSpot, PlayerCamera,
+        StationSlot,
+    },
     models::{Part, PartShape},
 };
 
@@ -28,11 +34,13 @@ pub struct SectionModel {
 }
 
 /// The section was bought just now. It stays out of sight until the player
-/// looks its way, because the shop counter faces away from the station. Then
-/// it slides out from below the table and bounces up into place.
+/// could see it or comes near, because the shop counter faces away from the
+/// station. Then it slides out from below the table and bounces up into place.
 #[derive(Component, Default)]
 pub struct SlidingOut {
-    /// Seconds since it started; 0 while it waits.
+    /// It is on its way, or next in line, wherever the player looks.
+    started: bool,
+    /// Seconds since it began to move.
     age: f32,
 }
 
@@ -40,8 +48,9 @@ const SLIDE_TIME: f32 = 0.45;
 /// The section starts to rise a little before it is all the way out.
 const RISE_START: f32 = 0.35;
 const RISE_TIME: f32 = 0.55;
-/// The player looks at a section within about 40 degrees of it.
-const IN_VIEW: f32 = 0.77;
+/// A section is there for a player this close, wherever they look, so they
+/// don't bump into something they haven't seen. In metres along the floor.
+const NEAR: f32 = 3.0;
 
 /// The slots all exist from the start, whether the table is there or not.
 pub fn spawn_station(mut props: Props) {
@@ -88,21 +97,22 @@ pub fn resize_station(
         if !sections.iter().any(|(_, section)| section.index == index) {
             let model = spawn_section(&mut props, index);
             if *state.get() == GameState::Shopping {
-                props
-                    .commands
-                    .entity(model)
-                    .insert((SlidingOut::default(), Visibility::Hidden));
+                props.commands.entity(model).insert((
+                    SlidingOut::default(),
+                    ArrivingSection { index },
+                    Visibility::Hidden,
+                ));
             }
         }
     }
 }
 
 /// Moves the new sections one after the other, as each comes out from below
-/// the one before it.
+/// the one before it. Seeing one of them starts them all.
 pub fn slide_out(
     mut commands: Commands,
     time: Res<Time>,
-    camera: Query<&GlobalTransform, With<PlayerCamera>>,
+    camera: Query<(&GlobalTransform, &Frustum), With<PlayerCamera>>,
     mut models: Query<(
         Entity,
         &SectionModel,
@@ -111,27 +121,45 @@ pub fn slide_out(
         &mut Visibility,
     )>,
 ) {
-    let Some((entity, model, mut sliding, mut transform, mut visibility)) =
-        models.iter_mut().min_by_key(|(_, model, ..)| model.index)
+    let noticed = models.iter().any(|(_, model, sliding, ..)| {
+        !sliding.started
+            && camera
+                .iter()
+                .any(|(eye, frustum)| notices(eye, frustum, model.index))
+    });
+    if noticed {
+        for (_, _, mut sliding, ..) in &mut models {
+            sliding.started = true;
+        }
+    }
+
+    let Some((entity, model, mut sliding, mut transform, mut visibility)) = models
+        .iter_mut()
+        .filter(|(_, _, sliding, ..)| sliding.started)
+        .min_by_key(|(_, model, ..)| model.index)
     else {
         return;
     };
-    if sliding.age == 0.0 {
-        let place = station_slot(model.index).translation;
-        let seen = camera.iter().any(|camera| {
-            let direction = (place - camera.translation()).normalize_or_zero();
-            camera.forward().dot(direction) > IN_VIEW
-        });
-        if !seen {
-            return;
-        }
-        *visibility = Visibility::Inherited;
-    }
+    visibility.set_if_neq(Visibility::Inherited);
     sliding.age += time.delta_secs();
     transform.translation = slide_offset(model.index, sliding.age);
     if sliding.age >= RISE_START + RISE_TIME {
-        commands.entity(entity).remove::<SlidingOut>();
+        commands
+            .entity(entity)
+            .remove::<(SlidingOut, ArrivingSection)>();
     }
+}
+
+/// Whether any of the section, or of a box on it, can be on screen, or the
+/// player is near it.
+fn notices(eye: &GlobalTransform, frustum: &Frustum, index: u8) -> bool {
+    let place = station_slot(index).translation;
+    let height = place.y + BOX_SIZE.y;
+    let around = Sphere {
+        center: place.with_y(height / 2.0).into(),
+        radius: Vec3::new(STATION_SECTION.x, height, STATION_SECTION.y).length() / 2.0,
+    };
+    frustum.intersects_sphere(&around, false) || eye.translation().xz().distance(place.xz()) <= NEAR
 }
 
 /// How far a section is from its place. It is never above it, where a box
