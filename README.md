@@ -26,6 +26,8 @@ even in dev builds; physics is too slow otherwise. Later builds take seconds.
 | W A S D | Walk |
 | Shift | Run |
 | Space | Hop |
+| Tab (hold) | Show progress by department |
+| Esc | Pause or resume |
 
 ### From Vibe IDE
 
@@ -51,4 +53,6 @@ Areas only talk to each other through the types and messages in `src/core.rs`.
 - `src/models.rs`: turns recipes into meshes and spawns items; the recipes are
   in `src/models/food.rs` and `src/models/household.rs`
 - `src/player.rs`: walking, looking around and pushing loose items aside
+- `src/ui.rs`: the menus and the in-game display; `src/ui/style.rs` has the
+  shared panels, labels and buttons
 - `src/test_scene.rs`: the temporary scene

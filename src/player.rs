@@ -427,6 +427,9 @@ mod tests {
         );
         app.finish();
         app.cleanup();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
         // Settle on the floor.
         run(&mut app, 0.5, fps);
         app
