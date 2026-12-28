@@ -1,6 +1,7 @@
 //! Sounds, music and celebration effects. Everything here only reacts to the
 //! shared messages and [`GameState`](crate::core::GameState).
 
+mod effects;
 mod music;
 mod sfx;
 mod synth;
@@ -12,7 +13,7 @@ pub struct AudioPlugin;
 impl Plugin for AudioPlugin {
     fn build(&self, app: &mut App) {
         app.add_audio_source::<synth::Clip>()
-            .add_plugins((sfx::plugin, music::plugin))
+            .add_plugins((sfx::plugin, music::plugin, effects::plugin))
             .add_systems(
                 // After Bevy has started this frame's sounds in `PostUpdate`.
                 Last,
