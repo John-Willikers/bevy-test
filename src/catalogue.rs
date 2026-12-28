@@ -187,7 +187,7 @@ pub static CATALOGUE: [ItemDef; KIND_COUNT] = [
     item("Stacking Rings", Toys, Cylinder, [0.18, 0.22, 0.18]),
     item("Toy Rocket", Toys, Cylinder, [0.15, 0.29, 0.15]),
     item("Robot", Toys, Cuboid, [0.18, 0.25, 0.13]),
-    item("Spinning Top", Toys, Cone, [0.16, 0.17, 0.16]),
+    item("Spinning Top", Toys, Cylinder, [0.16, 0.17, 0.16]),
     item("Toy Train", Toys, Cuboid, [0.12, 0.17, 0.25]),
     item("Toy Dinosaur", Toys, Cuboid, [0.13, 0.22, 0.27]),
     item("Toy Drum", Toys, Cylinder, [0.20, 0.15, 0.20]),

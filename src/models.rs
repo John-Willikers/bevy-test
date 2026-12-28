@@ -86,17 +86,26 @@ impl Part {
     fn mesh(&self) -> Mesh {
         let Vec3 { x, y, z } = self.size;
         let radius = x / 2.0;
+        // Small parts look round with fewer triangles.
+        let small = self.size.max_element() <= 0.06;
+        let resolution = if small { 12 } else { 20 };
         // Round shapes are built with a circular base, then squashed to depth.
         let squash = Vec3::new(1.0, 1.0, z / x);
         let (mesh, scale) = match self.shape {
             PartShape::Cuboid => (Cuboid::new(x, y, z).into(), Vec3::ONE),
             PartShape::RoundedCuboid { radius } => (rounded_cuboid(self.size, radius), Vec3::ONE),
-            PartShape::Sphere => (Sphere::new(0.5).mesh().uv(20, 12), self.size),
+            PartShape::Sphere => {
+                let (sectors, stacks) = if small { (12, 6) } else { (20, 12) };
+                (Sphere::new(0.5).mesh().uv(sectors, stacks), self.size)
+            }
             PartShape::Cylinder => (
-                Cylinder::new(radius, y).mesh().resolution(20).build(),
+                Cylinder::new(radius, y)
+                    .mesh()
+                    .resolution(resolution)
+                    .build(),
                 squash,
             ),
-            PartShape::Cone => (ConeMeshBuilder::new(radius, y, 20).build(), squash),
+            PartShape::Cone => (ConeMeshBuilder::new(radius, y, resolution).build(), squash),
             PartShape::Frustum { top } => (
                 ConicalFrustum {
                     radius_top: radius * top,
@@ -104,7 +113,7 @@ impl Part {
                     height: y,
                 }
                 .mesh()
-                .resolution(20)
+                .resolution(resolution)
                 .build(),
                 squash,
             ),
