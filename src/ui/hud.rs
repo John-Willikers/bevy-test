@@ -274,7 +274,7 @@ fn overview_panel() -> impl Bundle {
             row_gap: px(10),
             padding: UiRect::axes(px(26), px(20)),
             // Room for pop-up messages above it.
-            margin: UiRect::top(px(90)),
+            margin: UiRect::top(px(140)),
             ..default()
         }),
         Children::spawn((

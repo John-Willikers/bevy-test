@@ -171,7 +171,7 @@ pub fn bar(width: Val, height: f32, color: Color, fill: impl Bundle) -> impl Bun
     )
 }
 
-/// One line of text on a rounded background that can fade. It starts out
+/// Text on a rounded background that can fade. It starts out
 /// invisible: change its [`Opacity`].
 pub fn bubble(text: impl Into<String>, size: f32, background: Color) -> impl Bundle {
     (

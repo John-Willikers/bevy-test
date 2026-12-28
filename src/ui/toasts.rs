@@ -62,20 +62,15 @@ fn add_toasts(
     list: Single<(Entity, Option<&Children>), With<ToastList>>,
 ) {
     let taped = taped.read().map(|message| {
-        let (kind, department) = (message.kind, message.kind.department());
-        let text = format!(
-            "{} box taped! Shelve it in {}",
-            kind.name(),
-            department.name()
-        );
-        (text, 20.0, department.color())
+        let color = message.kind.department().color();
+        (taped_text(message.kind), 18.0, color)
     });
     let bought = bought
         .read()
-        .map(|message| (upgrade_text(message.kind).to_string(), 20.0, GOLD));
+        .map(|message| (upgrade_text(message.kind).to_string(), 18.0, GOLD));
     let completed = completed.read().map(|message| {
         let text = format!("{} is all tidied up!", message.department.name());
-        (text, 26.0, message.department.color())
+        (text, 25.0, message.department.color())
     });
     let new: Vec<_> = taped.chain(bought).chain(completed).collect();
     if new.is_empty() {
@@ -95,6 +90,11 @@ fn add_toasts(
     for &oldest in shown.iter().rev().skip(MAX_SHOWN) {
         commands.entity(oldest).despawn();
     }
+}
+
+fn taped_text(kind: ItemKind) -> String {
+    let department = kind.department().name();
+    format!("Taped! {} goes to {department}", kind.name())
 }
 
 fn upgrade_text(kind: UpgradeKind) -> &'static str {
@@ -167,7 +167,7 @@ mod tests {
         assert_eq!(
             shown(&mut app),
             [
-                "Apple box taped! Shelve it in Produce",
+                "Taped! Apple goes to Produce",
                 "Comfy shoes: walk faster!",
                 "Toys is all tidied up!",
             ]
@@ -190,6 +190,15 @@ mod tests {
         let shown = shown(&mut app);
         assert_eq!(shown.len(), MAX_SHOWN);
         assert_eq!(shown[2], "Stationery & Garden is all tidied up!");
+    }
+
+    /// Longer lines would cover the counts in the open box list.
+    #[test]
+    fn taped_messages_fit_beside_the_open_box_list() {
+        for kind in ItemKind::all() {
+            let text = taped_text(kind);
+            assert!(text.len() <= 53, "{text}");
+        }
     }
 
     #[test]

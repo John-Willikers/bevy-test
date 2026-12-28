@@ -4,6 +4,8 @@
 // Each area starts using its part of the contract when it is built.
 #![allow(dead_code)]
 
+use std::time::Duration;
+
 use bevy::prelude::*;
 
 /// A full box holds this many items, all of one kind.
@@ -31,6 +33,7 @@ impl Plugin for CorePlugin {
             .init_resource::<UpgradeLevels>()
             .init_resource::<PackingStation>()
             .init_resource::<WalkSpeed>()
+            .init_resource::<PlayTime>()
             .add_message::<ItemPickedUp>()
             .add_message::<ItemPacked>()
             .add_message::<ItemRejected>()
@@ -269,6 +272,11 @@ impl Progress {
             })
     }
 }
+
+/// How long the game has been played, without menus and pauses.
+#[derive(Resource, Debug, Default, Clone, Copy, Reflect)]
+#[reflect(Resource)]
+pub struct PlayTime(pub Duration);
 
 // ---------------------------------------------------------------------------
 // Upgrade resources

@@ -2,10 +2,12 @@
 
 use bevy::prelude::*;
 
+mod hints;
 mod hud;
 mod menu;
 pub mod style;
 mod toasts;
+mod win;
 
 pub struct UiPlugin;
 
@@ -14,8 +16,10 @@ impl Plugin for UiPlugin {
         app.add_plugins((
             style::StylePlugin,
             hud::HudPlugin,
-            menu::MenuPlugin,
             toasts::ToastsPlugin,
+            hints::HintsPlugin,
+            menu::MenuPlugin,
+            win::WinPlugin,
         ));
     }
 }
