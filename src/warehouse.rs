@@ -3,6 +3,7 @@
 //! Every slot and spot is a root entity whose [`Transform`] is where a box
 //! goes: the middle of the box's underside, with its front towards +Z.
 
+mod clear_place;
 mod layout;
 mod lettering;
 mod packing_box;
@@ -17,6 +18,8 @@ use bevy::prelude::*;
 use crate::core::{GameState, OpenFloor, PackingStation};
 
 // For the packing and shelving areas.
+#[allow(unused_imports)]
+pub use clear_place::{ClearPlace, clear_place};
 #[allow(unused_imports)]
 pub use layout::BOX_SIZE;
 pub use layout::ROOM;
