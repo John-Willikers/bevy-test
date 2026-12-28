@@ -34,15 +34,16 @@ pub fn spawn_ghost(
     .at(0.0, BOX_SIZE.y / 2.0, 0.0);
     let mut look = |red, green, blue| {
         materials.add(StandardMaterial {
-            base_color: Color::srgba(red, green, blue, 0.5),
-            emissive: LinearRgba::rgb(red, green, blue) * 0.25,
+            base_color: Color::srgba(red, green, blue, 0.6),
+            emissive: LinearRgba::rgb(red, green, blue) * 0.35,
             alpha_mode: AlphaMode::Blend,
             perceptual_roughness: 0.9,
             ..default()
         })
     };
     let ghost = Ghost {
-        welcome: look(0.75, 1.0, 0.80),
+        // Stands out against all departments' colours.
+        welcome: look(1.0, 0.97, 0.75),
         refused: look(1.0, 0.45, 0.40),
         wobble: None,
     };
