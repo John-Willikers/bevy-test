@@ -32,7 +32,10 @@ impl Plugin for StylePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<UiScale>()
             .add_systems(PreUpdate, scale_ui_to_window)
-            .add_systems(PostUpdate, color_buttons.before(UiSystems::Prepare));
+            .add_systems(
+                PostUpdate,
+                (color_buttons, apply_opacity).before(UiSystems::Prepare),
+            );
     }
 }
 
@@ -133,6 +136,46 @@ pub fn bar(width: Val, height: f32, color: Color, fill: impl Bundle) -> impl Bun
             BackgroundColor(color),
         )],
     )
+}
+
+/// One line of text on a rounded background that can fade. It starts out
+/// invisible: change its [`Opacity`].
+pub fn bubble(text: impl Into<String>, size: f32, background: Color) -> impl Bundle {
+    (
+        Node {
+            padding: UiRect::axes(px(22), px(9)),
+            border: UiRect::all(px(3)),
+            border_radius: BorderRadius::MAX,
+            ..default()
+        },
+        BackgroundColor(background.with_alpha(0.0)),
+        BorderColor::all(CREAM.with_alpha(0.0)),
+        soft_shadow(0.0),
+        label(text, size, INK.with_alpha(0.0)),
+        Opacity(0.0),
+        Pickable::IGNORE,
+    )
+}
+
+/// How solid a [`bubble`] is, from 0 to 1.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Opacity(pub f32);
+
+type Fading = (
+    &'static Opacity,
+    &'static mut BackgroundColor,
+    &'static mut BorderColor,
+    &'static mut BoxShadow,
+    &'static mut TextColor,
+);
+
+fn apply_opacity(mut bubbles: Query<Fading, Changed<Opacity>>) {
+    for (&Opacity(opacity), mut background, mut border, mut shadow, mut text) in &mut bubbles {
+        background.0.set_alpha(opacity);
+        *border = BorderColor::all(border.top.with_alpha(opacity));
+        *shadow = soft_shadow(opacity);
+        text.0.set_alpha(opacity);
+    }
 }
 
 /// Marks buttons that [`color_buttons`] styles.
