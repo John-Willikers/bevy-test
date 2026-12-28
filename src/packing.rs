@@ -6,6 +6,7 @@
 mod handling;
 mod motion;
 mod rules;
+mod sparkle;
 mod supply;
 
 use avian3d::{dynamics::solver::islands::WakeBody, prelude::*};
@@ -17,8 +18,13 @@ pub struct PackingPlugin;
 
 impl Plugin for PackingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((supply::plugin, handling::plugin, motion::plugin))
-            .add_observer(leave_physics);
+        app.add_plugins((
+            supply::plugin,
+            handling::plugin,
+            motion::plugin,
+            sparkle::plugin,
+        ))
+        .add_observer(leave_physics);
     }
 }
 

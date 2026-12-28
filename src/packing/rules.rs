@@ -93,6 +93,13 @@ pub fn can_tape(packing_box: &PackingBox) -> bool {
     packing_box.is_full() && !packing_box.taped
 }
 
+/// The kind of loose items that the box still needs.
+pub fn wanted_kind(packing_box: &PackingBox) -> Option<ItemKind> {
+    packing_box
+        .kind
+        .filter(|_| !packing_box.taped && !packing_box.is_full())
+}
+
 /// The number of packed items of each department.
 pub fn count_packed<'a>(
     boxes: impl IntoIterator<Item = &'a PackingBox>,
@@ -222,6 +229,14 @@ mod tests {
         assert!(!can_tape(&full));
         assert_eq!(take_back(&mut full), None);
         assert_eq!(full.items.len(), 12);
+    }
+
+    #[test]
+    fn a_claimed_box_wants_its_kind_until_it_is_full() {
+        assert_eq!(wanted_kind(&PackingBox::default()), None);
+        assert_eq!(wanted_kind(&box_of(BANANA, 1)), Some(BANANA));
+        assert_eq!(wanted_kind(&box_of(BANANA, 11)), Some(BANANA));
+        assert_eq!(wanted_kind(&box_of(BANANA, 12)), None);
     }
 
     #[test]
