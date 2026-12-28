@@ -3,17 +3,41 @@
 // Systems ask for everything they need as parameters.
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
+mod handling;
+mod motion;
 mod rules;
 mod supply;
 
+use avian3d::{dynamics::solver::islands::WakeBody, prelude::*};
 use bevy::prelude::*;
+
+use crate::core::Packed;
 
 pub struct PackingPlugin;
 
 impl Plugin for PackingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(supply::plugin);
+        app.add_plugins((supply::plugin, handling::plugin, motion::plugin))
+            .add_observer(leave_physics);
     }
+}
+
+/// Items can also get in a box straight from the floor.
+fn leave_physics(
+    packed: On<Add<Packed>>,
+    sleeping: Query<(), With<Sleeping>>,
+    mut commands: Commands,
+) {
+    // Whatever leans on a sleeping item has to fall when it is gone.
+    if sleeping.contains(packed.entity) {
+        commands.queue_silenced(WakeBody(packed.entity));
+    }
+    commands.entity(packed.entity).insert((
+        RigidBodyDisabled,
+        ColliderDisabled,
+        LinearVelocity::ZERO,
+        AngularVelocity::ZERO,
+    ));
 }
 
 #[cfg(test)]
@@ -22,6 +46,7 @@ mod test_support {
 
     pub use crate::carry::test_support::*;
     use crate::{
+        core::*,
         packing::{PackingPlugin, supply::BoxSupply},
         warehouse::WarehousePlugin,
     };
@@ -41,5 +66,77 @@ mod test_support {
             app.add_plugins((WarehousePlugin, PackingPlugin))
                 .insert_resource(BoxSupply::paused());
         })
+    }
+
+    /// Waits for the first boxes, and returns them in the order of the slots.
+    pub fn station_boxes(app: &mut App) -> Vec<Entity> {
+        step(app, 2 * SECOND);
+        let mut slots = app.world_mut().query::<&StationSlot>();
+        let mut slots: Vec<_> = slots.iter(app.world()).copied().collect();
+        slots.sort_by_key(|slot| slot.index);
+        slots.iter().filter_map(|slot| slot.packing_box).collect()
+    }
+
+    pub fn basket(app: &App) -> &Basket {
+        app.world().resource::<Basket>()
+    }
+
+    pub fn contents(app: &App, packing_box: Entity) -> &PackingBox {
+        app.world().get::<PackingBox>(packing_box).unwrap()
+    }
+
+    pub fn packed_count(app: &App) -> usize {
+        app.world().resource::<Progress>().overall().items_packed
+    }
+
+    /// The refusals in the last two frames.
+    pub fn rejections(app: &App) -> usize {
+        app.world().resource::<Messages<ItemRejected>>().len()
+    }
+
+    /// Puts new items of these kinds in the basket.
+    pub fn fill_basket(app: &mut App, kinds: &[u8]) -> Vec<Entity> {
+        let items = kinds
+            .iter()
+            .map(|&kind| {
+                let item = spawn_test_item(app, kind, Transform::from_xyz(0.0, 0.5, 5.0));
+                assert!(app.world_mut().resource_mut::<Basket>().add(item));
+                app.world_mut().entity_mut(item).insert(Carried);
+                item
+            })
+            .collect();
+        step(app, 2);
+        items
+    }
+
+    /// Moves the player in front of the box.
+    pub fn look_at_box(app: &mut App, packing_box: Entity) {
+        let place = app
+            .world()
+            .get::<Transform>(packing_box)
+            .unwrap()
+            .translation;
+        let mut cameras = app
+            .world_mut()
+            .query_filtered::<&mut Transform, With<PlayerCamera>>();
+        *cameras.single_mut(app.world_mut()).unwrap() =
+            Transform::from_translation(place + Vec3::new(0.0, 0.8, 1.0))
+                .looking_at(place + Vec3::Y * 0.1, Vec3::Y);
+        step(app, 2);
+        assert_eq!(
+            *app.world().resource::<LookTarget>(),
+            LookTarget::Box(packing_box)
+        );
+    }
+
+    pub fn click(app: &mut App, button: MouseButton) {
+        press(app, button);
+        release(app, button);
+    }
+
+    pub fn enter(app: &mut App, state: GameState) {
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(state);
     }
 }
