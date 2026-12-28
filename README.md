@@ -2,7 +2,7 @@
 
 A cozy 3D warehouse tidy-up game, made with [Bevy](https://bevy.org) 0.20 and
 [Avian](https://github.com/avianphysics/avian) physics. It is at an early
-stage: for now you can walk around one placeholder of each of the 96 items.
+stage: for now you can walk around a warehouse with one of each of the 96 items.
 
 ## Run it
 
@@ -55,6 +55,8 @@ Areas only talk to each other through the types and messages in `src/core.rs`.
 - `src/player.rs`: walking, looking around and pushing loose items aside
 - `src/ui.rs`: the menus and the in-game display; `src/ui/style.rs` has the
   shared panels, labels and buttons
+- `src/warehouse.rs`: the room and everything that stands in it; the sizes and
+  places are in `src/warehouse/layout.rs`
 - `src/test_scene.rs`: the temporary scene
 - `src/audio.rs`: sounds, music and celebration effects, all made in code; in
   debug builds the number row sends the messages that set them off
