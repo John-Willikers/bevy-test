@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use super::rules;
 use crate::{
     core::*,
-    warehouse::{PackingBoxAssets, spawn_packing_box},
+    warehouse::{ClearPlace, PackingBoxAssets, spawn_packing_box},
 };
 
 /// Seconds between two new boxes.
@@ -69,14 +69,20 @@ fn supply_boxes(
     station: Res<PackingStation>,
     mut supply: ResMut<BoxSupply>,
     mut slots: Query<(Entity, &mut StationSlot, &Transform)>,
+    arriving: Query<&ArrivingSection>,
     boxes: Query<(), With<PackingBox>>,
+    mut clearer: ClearPlace,
 ) {
     supply.wait = (supply.wait - time.delta_secs()).max(0.0);
     if supply.wait > 0.0 {
         return;
     }
     let slot = rules::slot_to_supply(
-        slots.iter().map(|(entity, slot, _)| (entity, slot)),
+        slots
+            .iter()
+            .map(|(entity, slot, _)| (entity, slot))
+            // A box would float where the table is still sliding in.
+            .filter(|(_, slot)| !arriving.iter().any(|section| section.index == slot.index)),
         station.open_slots,
         boxes.iter().len(),
     );
@@ -84,6 +90,7 @@ fn supply_boxes(
         return;
     };
     supply.wait = INTERVAL;
+    clearer.clear(at);
     let packing_box = spawn_packing_box(&mut commands, &assets, *at);
     slot.packing_box = Some(packing_box);
     commands
@@ -192,5 +199,48 @@ mod tests {
         app.world_mut().resource_mut::<BoxSupply>().paused = false;
         step(&mut app, SECOND);
         assert_eq!(box_count(&mut app), 3);
+    }
+
+    #[test]
+    fn a_box_waits_until_its_section_of_the_table_is_there() {
+        let mut app = packing_app();
+        step(&mut app, SECOND);
+        app.world_mut().resource_mut::<PackingStation>().open_slots = 5;
+        let section = app.world_mut().spawn(ArrivingSection { index: 3 }).id();
+        step(&mut app, SECOND);
+        assert!(slots(&mut app)[3].packing_box.is_none());
+        // Others don't wait for it.
+        assert!(slots(&mut app)[4].packing_box.is_some());
+        app.world_mut()
+            .entity_mut(section)
+            .remove::<ArrivingSection>();
+        step(&mut app, SECOND);
+        assert!(slots(&mut app)[3].packing_box.is_some());
+    }
+
+    #[test]
+    fn loose_items_make_way_for_a_new_box() {
+        let mut app = packing_app_without_boxes();
+        let mut slots = app.world_mut().query::<(&StationSlot, &Transform)>();
+        let place = *slots
+            .iter(app.world())
+            .find(|(slot, _)| slot.index == 1)
+            .unwrap()
+            .1;
+        let items = [-0.3, 0.0, 0.3].map(|x| {
+            let at = place.transform_point(Vec3::new(x, 0.15, 0.0));
+            spawn_test_item(&mut app, 12, Transform::from_translation(at))
+        });
+        step(&mut app, 2 * SECOND);
+        let height = |app: &App, item| app.world().get::<Transform>(item).unwrap().translation.y;
+        for item in items {
+            assert!(height(&app, item) > 0.75);
+        }
+        app.world_mut().resource_mut::<BoxSupply>().paused = false;
+        step(&mut app, 2 * SECOND);
+        assert_eq!(box_count(&mut app), 3);
+        for item in items {
+            assert!(height(&app, item) < 0.5);
+        }
     }
 }
