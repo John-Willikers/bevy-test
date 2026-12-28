@@ -6,6 +6,8 @@ mod carry;
 mod catalogue;
 mod core;
 mod dev_tools;
+#[cfg(debug_assertions)]
+mod gallery;
 mod models;
 mod packing;
 mod player;
@@ -18,6 +20,11 @@ mod ui;
 mod warehouse;
 
 fn main() -> AppExit {
+    #[cfg(debug_assertions)]
+    if let Some(department) = gallery::requested(std::env::args()) {
+        return gallery::run(department);
+    }
+
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
