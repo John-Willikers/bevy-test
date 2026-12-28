@@ -18,6 +18,42 @@ pub fn belongs_in(packing_box: &PackingBox, department: Department) -> bool {
     packing_box.taped && packing_box.department() == Some(department)
 }
 
+/// How many boxes the shelves hold, and how many fit.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct ShelfCount {
+    /// Both indexed by [`Department::index`].
+    shelved: [usize; Department::COUNT],
+    spots: [usize; Department::COUNT],
+}
+
+impl ShelfCount {
+    /// From the department of each spot, and whether a box stands there.
+    pub fn new(spots: impl Iterator<Item = (Department, bool)>) -> Self {
+        let mut count = Self::default();
+        for (department, shelved) in spots {
+            count.spots[department.index()] += 1;
+            count.shelved[department.index()] += usize::from(shelved);
+        }
+        count
+    }
+
+    pub fn shelved(&self, department: Department) -> usize {
+        self.shelved[department.index()]
+    }
+
+    /// Every department has exactly as many spots as boxes.
+    pub fn is_complete(&self, department: Department) -> bool {
+        let spots = self.spots[department.index()];
+        spots > 0 && self.shelved(department) == spots
+    }
+
+    pub fn is_won(&self) -> bool {
+        Department::ALL
+            .into_iter()
+            .all(|department| self.is_complete(department))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use bevy::prelude::Entity;
@@ -60,5 +96,27 @@ mod tests {
         for department in Department::ALL {
             assert!(!belongs_in(&PackingBox::default(), department));
         }
+    }
+
+    #[test]
+    fn full_shelves_complete_a_department_and_all_of_them_win() {
+        let count = |shelved: usize| {
+            let spots = (0..96).map(|spot| (Department::ALL[spot / 12], spot < shelved));
+            ShelfCount::new(spots)
+        };
+        let complete = |count: &ShelfCount| {
+            Department::ALL
+                .into_iter()
+                .filter(|&department| count.is_complete(department))
+                .count()
+        };
+        for shelved in 0..=96 {
+            let count = count(shelved);
+            assert_eq!(complete(&count), shelved / 12);
+            assert_eq!(count.is_won(), shelved == 96);
+        }
+        assert_eq!(count(17).shelved(Department::Bakery), 5);
+        // No shelves at all is no victory.
+        assert!(!ShelfCount::default().is_won());
     }
 }

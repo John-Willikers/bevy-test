@@ -548,3 +548,165 @@ fn a_box_can_be_lifted_while_it_is_still_landing() {
     let held = transform(&app, packing_box);
     assert!(held.translation.distance(camera(&mut app).translation) < 0.3);
 }
+
+/// Reads all messages of a type, each once.
+struct Reader<M: Message>(bevy::ecs::message::MessageCursor<M>);
+
+impl<M: Message + Clone> Reader<M> {
+    fn new(app: &App) -> Self {
+        Self(app.world().resource::<Messages<M>>().get_cursor_current())
+    }
+
+    fn read(&mut self, app: &App) -> Vec<M> {
+        self.0
+            .read(app.world().resource::<Messages<M>>())
+            .cloned()
+            .collect()
+    }
+}
+
+fn state(app: &App) -> GameState {
+    *app.world().resource::<State<GameState>>().get()
+}
+
+fn boxes_shelved(app: &App) -> usize {
+    app.world().resource::<Progress>().overall().boxes_shelved
+}
+
+#[test]
+fn shelving_every_box_completes_each_department_and_wins_once() {
+    let mut app = test_app();
+    let mut shelved = Reader::<BoxShelved>::new(&app);
+    let mut completed = Reader::<DepartmentCompleted>::new(&app);
+    // All but the last box of each department are put there directly, like
+    // loading does.
+    let mut last_boxes = Vec::new();
+    for kind in ItemKind::all() {
+        let (shelf, level) = (kind.0 % 12 / 6, kind.0 % 6);
+        let spot = box_spot(&mut app, kind.department(), shelf, level);
+        let packing_box = app
+            .world_mut()
+            .run_system_cached_with(
+                |In(kind): In<ItemKind>, mut commands: Commands, assets: Res<PackingBoxAssets>| {
+                    let packing_box =
+                        spawn_packing_box(&mut commands, &assets, Transform::default());
+                    commands.entity(packing_box).insert(PackingBox {
+                        kind: Some(kind),
+                        items: Vec::new(),
+                        taped: true,
+                    });
+                    packing_box
+                },
+                kind,
+            )
+            .unwrap();
+        if kind.0 % 12 == 11 {
+            last_boxes.push((packing_box, spot, kind));
+        } else {
+            PutBox {
+                packing_box,
+                place: BoxPlace::At(spot),
+            }
+            .apply(app.world_mut());
+        }
+    }
+    step(&mut app, 2);
+    assert_eq!(boxes_shelved(&app), 88);
+    assert!(shelved.read(&app).is_empty());
+
+    for (index, (packing_box, spot, kind)) in last_boxes.into_iter().enumerate() {
+        assert_eq!(state(&app), GameState::Playing);
+        put(&mut app, packing_box, BoxPlace::Arms);
+        look_at(&mut app, spot);
+        click(&mut app, MouseButton::Right);
+        assert_eq!(boxes_shelved(&app), 88 + index, "it is still on its way");
+        let (mut messages, mut departments) = (Vec::new(), Vec::new());
+        for _ in 0..SECOND {
+            step(&mut app, 1);
+            messages.extend(shelved.read(&app));
+            departments.extend(completed.read(&app).iter().map(|it| it.department));
+        }
+        assert_eq!(messages.len(), 1);
+        assert_eq!(
+            (messages[0].packing_box, messages[0].kind),
+            (packing_box, kind)
+        );
+        assert_eq!(boxes_shelved(&app), 89 + index);
+        assert_eq!(departments, [kind.department()]);
+    }
+    assert_eq!(boxes_shelved(&app), 96);
+    assert_eq!(state(&app), GameState::Won);
+
+    // Keep Looking Around.
+    enter(&mut app, GameState::Playing);
+    step(&mut app, SECOND);
+    for button in [MouseButton::Left, MouseButton::Right] {
+        click(&mut app, button);
+    }
+    step(&mut app, SECOND);
+    assert_eq!(state(&app), GameState::Playing);
+    assert!(completed.read(&app).is_empty());
+}
+
+#[test]
+fn messages_about_things_that_are_no_box_change_nothing() {
+    let mut app = test_app();
+    let dummy = app.world_mut().spawn_empty().id();
+    let kind = ItemKind(0);
+    for _ in 0..100 {
+        app.world_mut().write_message(BoxShelved {
+            packing_box: dummy,
+            kind,
+        });
+        app.world_mut().write_message(BoxRejected {
+            packing_box: dummy,
+            spot: dummy,
+        });
+    }
+    step(&mut app, 2);
+    let gone = app.world_mut().spawn_empty().id();
+    app.world_mut().despawn(gone);
+    for packing_box in [dummy, gone] {
+        put(&mut app, packing_box, BoxPlace::Arms);
+        LandBox(packing_box).apply(app.world_mut());
+    }
+    assert_eq!(boxes_shelved(&app), 0);
+    assert_eq!(carried(&app), None);
+    assert_eq!(state(&app), GameState::Playing);
+}
+
+#[test]
+fn a_box_can_be_put_straight_into_every_kind_of_place() {
+    let mut app = test_app();
+    let packing_box = spawn_box(&mut app, 0, true);
+    let slot = station_slot(&mut app, 2);
+    let pallet = find::<PalletSpot>(&mut app, |spot| spot.index == 5);
+    let shelf = box_spot(&mut app, Department::Produce, 1, 1);
+    let mut shelved = Reader::<BoxShelved>::new(&app);
+    for place in [
+        BoxPlace::At(slot),
+        BoxPlace::Arms,
+        BoxPlace::At(pallet),
+        BoxPlace::Arms,
+        BoxPlace::At(shelf),
+    ] {
+        put(&mut app, packing_box, place);
+        let holds = |entity, held: Option<Entity>| {
+            assert_eq!(held == Some(packing_box), place == BoxPlace::At(entity));
+        };
+        holds(slot, in_slot(&app, slot));
+        holds(pallet, on_pallet(&app, pallet));
+        holds(shelf, on_shelf(&app, shelf));
+        assert_eq!(carried(&app).is_some(), place == BoxPlace::Arms);
+        if let BoxPlace::At(entity) = place {
+            assert_eq!(transform(&app, packing_box), transform(&app, entity));
+        }
+    }
+    assert_eq!(boxes_shelved(&app), 1);
+    assert!(shelved.read(&app).is_empty());
+
+    // A place holds one box, and so do the arms.
+    let other = spawn_box(&mut app, 1, true);
+    put(&mut app, other, BoxPlace::At(shelf));
+    assert_eq!(on_shelf(&app, shelf), Some(packing_box));
+}

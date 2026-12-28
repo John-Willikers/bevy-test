@@ -4,7 +4,10 @@
 use avian3d::{dynamics::solver::islands::WakeBody, prelude::*};
 use bevy::prelude::*;
 
-use super::motion::{InArms, Landing, Wobble};
+use super::{
+    motion::{InArms, Landing, Wobble},
+    rules::ShelfCount,
+};
 use crate::{
     core::*,
     warehouse::{BOX_SIZE, clear_place},
@@ -21,7 +24,8 @@ pub enum BoxPlace {
 
 /// Puts a box straight into a place, out of the one it was in. There is no
 /// animation, no message is sent and the game isn't won by it, so this suits
-/// loading a saved game. Loose items in the place are moved out of the way.
+/// loading a saved game; [`Progress`] does count a box put on a shelf. Loose
+/// items in the place are moved out of the way.
 ///
 /// Does nothing but warn if another box is there already.
 #[derive(Debug, Clone, Copy)]
@@ -36,6 +40,7 @@ impl Command for PutBox {
 
     fn apply(self, world: &mut World) {
         move_box(world, self.packing_box, self.place);
+        count_shelved(world);
     }
 }
 
@@ -91,7 +96,8 @@ impl Command for SendBox {
     }
 }
 
-/// Ends the way of a box that was sent to a place.
+/// Ends the way of a box that was sent to a place. On a shelf, this is the
+/// moment that counts: it can complete a department and win the game.
 pub struct LandBox(pub Entity);
 
 impl Command for LandBox {
@@ -102,8 +108,33 @@ impl Command for LandBox {
             .get_entity_mut(self.0)
             .ok()
             .and_then(|mut entity| entity.take::<Landing>());
-        if let Some(landing) = landing {
-            come_to_rest(world, self.0, landing.place);
+        let Some(landing) = landing else {
+            return;
+        };
+        come_to_rest(world, self.0, landing.place);
+
+        // Shelved boxes stay, so each box gets here only once.
+        let shelved = world
+            .query::<&BoxSpot>()
+            .iter(world)
+            .any(|spot| spot.packing_box == Some(self.0));
+        let kind = world.get::<PackingBox>(self.0).and_then(|it| it.kind);
+        let (true, Some(kind)) = (shelved, kind) else {
+            return;
+        };
+        let count = count_shelved(world);
+        world.write_message(BoxShelved {
+            packing_box: self.0,
+            kind,
+        });
+        let department = kind.department();
+        if count.is_complete(department) {
+            world.write_message(DepartmentCompleted { department });
+            if count.is_won() {
+                world
+                    .resource_mut::<NextState<GameState>>()
+                    .set(GameState::Won);
+            }
         }
     }
 }
@@ -175,6 +206,29 @@ fn come_to_rest(world: &mut World, packing_box: Entity, at: Transform) {
             Visibility::Inherited,
         ))
         .remove::<ColliderDisabled>();
+}
+
+/// Counts the boxes that stand on the shelves, without those still on their
+/// way, and updates the progress.
+fn count_shelved(world: &mut World) -> ShelfCount {
+    let mut spots = world.query::<&BoxSpot>();
+    let count = ShelfCount::new(spots.iter(world).filter_map(|spot| {
+        let department = world.get::<Shelf>(spot.shelf)?.department;
+        let shelved = spot.packing_box.is_some_and(|packing_box| {
+            world
+                .get_entity(packing_box)
+                .is_ok_and(|it| it.contains::<PackingBox>() && !it.contains::<Landing>())
+        });
+        Some((department, shelved))
+    }));
+    let mut progress = world.resource_mut::<Progress>();
+    for department in Department::ALL {
+        let shelved = count.shelved(department);
+        if progress.department(department).boxes_shelved != shelved {
+            progress.department_mut(department).boxes_shelved = shelved;
+        }
+    }
+    count
 }
 
 /// Runs a system that takes the transform of a place.
