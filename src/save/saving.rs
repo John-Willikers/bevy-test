@@ -1,5 +1,6 @@
 //! Writes down the game as it is at the end of a frame.
 
+use avian3d::prelude::Sleeping;
 use bevy::{app::OnAppExitSystems, ecs::system::SystemParam, prelude::*};
 
 use super::{Celebrated, format::*, storage::SaveFile};
@@ -16,7 +17,7 @@ const INTERVAL: f32 = 60.0;
 pub fn plugin(app: &mut App) {
     app.init_resource::<Celebrated>()
         .add_systems(
-            OnEnter(GameState::Won),
+            OnExit(GameState::Won),
             |mut celebrated: ResMut<Celebrated>| celebrated.0 = true,
         )
         // At the end of the frame every item and box is in one place, and all
@@ -70,6 +71,8 @@ fn save_game(
     }
 }
 
+type LooseItem = (&'static Item, &'static Transform, Has<Sleeping>);
+
 /// Everything that is saved.
 #[derive(SystemParam)]
 struct Game<'w, 's> {
@@ -81,8 +84,7 @@ struct Game<'w, 's> {
     celebrated: Res<'w, Celebrated>,
     player: Single<'w, 's, (&'static Player, &'static Transform)>,
     items: Query<'w, 's, &'static Item>,
-    loose_items:
-        Query<'w, 's, (&'static Item, &'static Transform), (Without<Carried>, Without<Packed>)>,
+    loose_items: Query<'w, 's, LooseItem, (Without<Carried>, Without<Packed>)>,
     boxes: Query<'w, 's, (Entity, &'static PackingBox)>,
     station_slots: Query<'w, 's, &'static StationSlot>,
     pallet_spots: Query<'w, 's, &'static PalletSpot>,
@@ -134,7 +136,7 @@ impl Game<'_, '_> {
             loose_items: self
                 .loose_items
                 .iter()
-                .map(|(item, at)| describe_loose_item(item.kind, at))
+                .map(|(item, at, at_rest)| describe_loose_item(item.kind, at, at_rest))
                 .collect(),
         })
     }
@@ -171,7 +173,7 @@ impl Game<'_, '_> {
     }
 }
 
-fn describe_loose_item(kind: ItemKind, at: &Transform) -> SavedItem {
+fn describe_loose_item(kind: ItemKind, at: &Transform, at_rest: bool) -> SavedItem {
     // An item that physics has lost altogether goes below the floor, from
     // where it is brought back.
     let at = if at.is_finite() {
@@ -183,5 +185,6 @@ fn describe_loose_item(kind: ItemKind, at: &Transform) -> SavedItem {
         kind: kind.0,
         position: at.translation.to_array(),
         rotation: at.rotation.normalize().to_array(),
+        at_rest,
     }
 }

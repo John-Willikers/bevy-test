@@ -15,7 +15,6 @@ use crate::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // Loading uses them all.
 pub enum BoxPlace {
     /// The player's arms.
     Arms,
@@ -30,7 +29,6 @@ pub enum BoxPlace {
 ///
 /// Does nothing but warn if another box is there already.
 #[derive(Debug, Clone, Copy)]
-#[allow(dead_code)] // For loading.
 pub struct PutBox {
     pub packing_box: Entity,
     pub place: BoxPlace,

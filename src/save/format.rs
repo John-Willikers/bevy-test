@@ -27,7 +27,7 @@ pub struct SavedGame {
     pub coins: u32,
     pub upgrades: SavedUpgrades,
     pub player: SavedPlayer,
-    /// The player has seen the win screen.
+    /// The player has closed the win screen.
     pub celebrated: bool,
     pub basket: SavedBasket,
     pub boxes: Vec<SavedBox>,
@@ -88,6 +88,8 @@ pub struct SavedItem {
     pub position: [f32; 3],
     /// A quaternion.
     pub rotation: [f32; 4],
+    /// It lies still, and hasn't just been dropped or pushed.
+    pub at_rest: bool,
 }
 
 impl SavedGame {
@@ -330,6 +332,7 @@ pub fn example() -> SavedGame {
                 kind,
                 position: [-14.0 + 0.29 * kind as f32, 0.2, 4.0 + 0.4 * index as f32],
                 rotation: [0.0, angle.sin(), 0.0, angle.cos()],
+                at_rest: false,
             });
         }
     }

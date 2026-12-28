@@ -21,10 +21,8 @@ use bevy::{camera::visibility::VisibilitySystems, prelude::*};
 
 use crate::{core::*, packing::Wobble};
 pub use motion::Landing;
-use places::{LandBox, LiftBox};
-// For loading a saved game.
-#[allow(unused_imports)]
 pub use places::{BoxPlace, PutBox, SendBox};
+use places::{LandBox, LiftBox};
 
 /// Where a box starts to slide in, relative to a spot on a shelf: just in
 /// front of the shelf.

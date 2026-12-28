@@ -8,8 +8,6 @@ use bevy::prelude::*;
 use crate::core::*;
 use upgrades::{Refusal, buy};
 
-// For loading a save.
-#[allow(unused_imports)]
 pub use upgrades::{Effect, Upgrade, apply_upgrades};
 
 pub const COINS_PER_BOX: u32 = 10;

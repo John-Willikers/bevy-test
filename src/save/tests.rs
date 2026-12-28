@@ -333,3 +333,223 @@ fn a_save_on_the_timer_waits_for_a_landing_box() {
     step(&mut app, 30);
     assert_eq!(folder.saved().unwrap().coins, 10);
 }
+
+/// Chooses Continue in the main menu, and waits until the game goes on.
+fn continue_game(folder: &TestFolder) -> App {
+    let mut app = start(&folder.0);
+    assert_eq!(*app.world().resource::<SaveStatus>(), SaveStatus::Ready);
+    app.insert_resource(GameStart::SavedGame);
+    enter(&mut app, GameState::Loading);
+    finish_loading(&mut app);
+    app
+}
+
+/// Leaves out what may change a little, such as where the loose items are, and
+/// sorts what has no order.
+fn without_places(mut saved: SavedGame) -> SavedGame {
+    saved.play_time = Duration::ZERO;
+    // The feet hover a hair above the floor.
+    assert!((0.0..0.02).contains(&saved.player.position[1]));
+    saved.player.position[1] = 0.0;
+    saved.boxes.sort_by_key(|it| format!("{:?}", it.place));
+    saved.loose_items.sort_by_key(|item| item.kind);
+    for item in &mut saved.loose_items {
+        item.position = [0.0; 3];
+        item.rotation = [0.0; 4];
+        item.at_rest = false;
+    }
+    saved
+}
+
+#[test]
+fn everything_returns_as_often_as_the_game_is_continued() {
+    let original = example();
+    let folder = TestFolder::with_save(original.to_json().unwrap().as_bytes());
+    for round in 0..3 {
+        let mut app = continue_game(&folder);
+        assert_eq!(state(&app), GameState::Playing);
+        assert_eq!(coins(&app), 35);
+        assert_eq!(app.world().resource::<Basket>().capacity, 24);
+        assert_eq!(app.world().resource::<PackingStation>().open_slots, 8);
+        assert_eq!(app.world().resource::<WalkSpeed>().multiplier, 1.3);
+        let play_time = app.world().resource::<PlayTime>().0;
+        let more = play_time - original.play_time;
+        assert!(more < Duration::from_secs(1 + round), "{more:?} more");
+        app.update();
+        let overall = app.world().resource::<Progress>().overall();
+        let expected = Tally {
+            items_packed: 5 + 12 * 5,
+            items_total: 1152,
+            boxes_shelved: 1,
+            boxes_total: 96,
+        };
+        assert_eq!(overall, expected);
+
+        // Nobody is told about old work, so it isn't paid again.
+        step(&mut app, 5);
+        assert_eq!(coins(&app), 35);
+        let mut saved = without_places(quit(app, &folder));
+        // The station has put new boxes in the slots that were free.
+        saved.boxes.retain(|it| it.kind.is_some());
+        let mut expected = without_places(original.clone());
+        expected.boxes.retain(|it| it.kind.is_some());
+        assert_eq!(saved, expected);
+    }
+}
+
+/// Where every item is.
+fn item_places(app: &mut App) -> Vec<(u8, Vec3)> {
+    let mut items = app.world_mut().query::<(&Item, &Transform)>();
+    items
+        .iter(app.world())
+        .map(|(item, at)| (item.kind.0, at.translation))
+        .collect()
+}
+
+/// How far each item of the first list is from the closest one of its kind in
+/// the second.
+fn distances(from: &[(u8, Vec3)], to: &[(u8, Vec3)]) -> Vec<f32> {
+    from.iter()
+        .map(|(kind, at)| {
+            to.iter()
+                .filter(|(other, _)| other == kind)
+                .map(|(_, other)| other.distance(*at))
+                .fold(f32::MAX, f32::min)
+        })
+        .collect()
+}
+
+#[test]
+fn the_mess_lies_where_it_was_and_stays_there() {
+    let folder = TestFolder::new();
+    let mut app = start(&folder.0);
+    enter(&mut app, GameState::Loading);
+    finish_loading(&mut app);
+    let original = item_places(&mut app);
+    assert_eq!(original.len(), 1152);
+    quit(app, &folder);
+
+    // Nor does it wander off little by little.
+    for _ in 0..4 {
+        let mut app = continue_game(&folder);
+        for _ in 0..2 {
+            let places = item_places(&mut app);
+            assert_eq!(places.len(), 1152);
+            for distance in distances(&original, &places) {
+                assert!(distance < 0.03, "an item moved {distance} m");
+            }
+            step(&mut app, 2 * SECOND);
+        }
+        quit(app, &folder);
+    }
+}
+
+#[test]
+fn items_stay_on_a_bought_table_and_fall_from_the_air() {
+    let mut saved = example();
+    let slot = crate::warehouse::station_slot(6).translation;
+    let [on_table, in_air] = [0, 1].map(|index| {
+        let height = [0.0, 0.5][index];
+        let item = &mut saved.loose_items[index];
+        let y = slot.y + ItemKind(item.kind).def().size.y / 2.0 + height;
+        let at = [Vec3::new(slot.x, y, slot.z), Vec3::new(2.0, y, 5.0)][index];
+        item.position = at.to_array();
+        item.rotation = Quat::IDENTITY.to_array();
+        item.at_rest = index == 0;
+        at
+    });
+    let folder = TestFolder::with_save(saved.to_json().unwrap().as_bytes());
+    let mut app = continue_game(&folder);
+    let places = item_places(&mut app);
+    let offset = |at: Vec3| distances(&[(saved.loose_items[0].kind, at)], &places)[0];
+    assert!(offset(on_table) < 0.01, "{} m", offset(on_table));
+    // It has landed behind the cover.
+    let on_floor = in_air.with_y(0.0);
+    assert!(offset(in_air) > 0.5 && offset(on_floor) < 0.3);
+}
+
+#[test]
+fn lost_items_and_a_lost_player_come_back() {
+    let mut saved = example();
+    saved.loose_items[0].position = [1e30, 0.0, 0.0];
+    saved.loose_items[1].position = [0.0, -3.0, 25.0];
+    saved.player.position = [0.0, -900.0, 0.0];
+    let folder = TestFolder::with_save(saved.to_json().unwrap().as_bytes());
+    let mut app = continue_game(&folder);
+    step(&mut app, 3 * SECOND);
+    let half = crate::warehouse::ROOM / 2.0;
+    let saved = quit(app, &folder);
+    assert_eq!(saved.player.position[2], crate::player::START.z);
+    for item in &saved.loose_items {
+        let at = Vec3::from(item.position);
+        assert!(at.xz().abs().cmplt(half.xz()).all() && at.y > 0.0, "{at}");
+    }
+}
+
+#[test]
+fn a_carried_box_is_shelved_and_paid_for_once_after_continuing() {
+    let folder = TestFolder::with_save(example().to_json().unwrap().as_bytes());
+    let mut app = continue_game(&folder);
+    let carried = app.world().resource::<CarriedBox>().0.unwrap();
+    assert_eq!(
+        app.world().get::<PackingBox>(carried).unwrap().kind,
+        Some(ItemKind(20))
+    );
+    let spot = shelf_spots(&mut app)[12];
+    shelve(&mut app, carried, spot);
+    step(&mut app, SECOND);
+    assert_eq!(coins(&app), 45);
+    assert_eq!(quit(app, &folder).coins, 45);
+    for _ in 0..3 {
+        let mut app = continue_game(&folder);
+        step(&mut app, 10);
+        assert_eq!(quit(app, &folder).coins, 45);
+    }
+}
+
+/// The win screen returns until the player has closed it, also if they quit in
+/// the moment before it appears.
+#[test]
+fn the_win_is_neither_lost_nor_repeated() {
+    for frames in [0, 30, 41, 42, 43, 100] {
+        let folder = TestFolder::new();
+        let (mut app, boxes) = new_game(&folder, 96);
+        let spots = shelf_spots(&mut app);
+        for index in 0..95 {
+            put(&mut app, boxes[index], BoxPlace::At(spots[index]));
+        }
+        enter(&mut app, GameState::Playing);
+        shelve(&mut app, boxes[95], spots[95]);
+        step(&mut app, frames);
+        // The other boxes and departments weren't put there by the player.
+        let saved = quit(app, &folder);
+        assert_eq!((saved.coins, saved.celebrated), (60, false));
+
+        let mut app = continue_game(&folder);
+        assert_eq!(state(&app), GameState::Won, "after {frames} frames");
+        step(&mut app, SECOND);
+        assert_eq!(coins(&app), 60);
+        enter(&mut app, GameState::Playing);
+        let saved = quit(app, &folder);
+        assert!(saved.celebrated);
+
+        let mut app = continue_game(&folder);
+        step(&mut app, SECOND);
+        assert_eq!((state(&app), coins(&app)), (GameState::Playing, 60));
+    }
+}
+
+#[test]
+fn without_a_save_continuing_leads_back_to_the_menu() {
+    let folder = TestFolder::new();
+    let mut app = start(&folder.0);
+    app.insert_resource(GameStart::SavedGame);
+    enter(&mut app, GameState::Loading);
+    step(&mut app, 2);
+    assert_eq!(state(&app), GameState::Menu);
+    // A new game still works.
+    app.insert_resource(GameStart::NewMess);
+    enter(&mut app, GameState::Loading);
+    finish_loading(&mut app);
+    assert_eq!(item_places(&mut app).len(), 1152);
+}

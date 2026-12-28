@@ -8,6 +8,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 mod format;
+mod loading;
 mod saving;
 mod storage;
 #[cfg(test)]
@@ -58,7 +59,7 @@ impl Plugin for SavePlugin {
         };
         app.insert_resource(status)
             .insert_resource(file)
-            .add_plugins(saving::plugin);
+            .add_plugins((saving::plugin, loading::plugin));
     }
 }
 
@@ -68,8 +69,8 @@ const LOST: Vec3 = Vec3::new(0.0, -4.0, 0.0);
 
 /// The game from the save file, until it is continued.
 #[derive(Resource)]
-struct LoadedGame(#[allow(dead_code)] SavedGame);
+struct LoadedGame(SavedGame);
 
-/// The player has seen the win screen.
+/// The player has closed the win screen. Until then, it returns.
 #[derive(Resource, Default)]
 struct Celebrated(bool);
