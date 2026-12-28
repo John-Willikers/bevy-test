@@ -22,8 +22,9 @@ const DISTANCE: f32 = 0.18;
 const DROP: f32 = 0.97;
 /// How far the basket leans towards the player.
 const TILT: f32 = 0.45;
-/// The width the items may take up, in view units.
-const WIDTH: f32 = 1.7;
+/// The width the items may take up, in view units. Leaves room for the panel in
+/// the corner of the screen.
+const WIDTH: f32 = 1.52;
 /// The widest an item's place gets.
 const MAX_CELL: f32 = 0.24;
 /// How far the selected item is lifted, relative to its place.
