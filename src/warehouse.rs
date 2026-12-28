@@ -418,6 +418,32 @@ mod tests {
     }
 
     #[test]
+    fn no_item_fits_where_it_is_out_of_reach() {
+        let mut app = warehouse();
+        app.world_mut()
+            .run_system_once(|space: SpatialQuery| {
+                let filled = |at: Vec3| {
+                    !space
+                        .point_intersections(at, &SpatialQueryFilter::default())
+                        .is_empty()
+                };
+                for x in [-0.8, -0.3, 0.3, 0.8] {
+                    assert!(filled(Vec3::new(PALLET.x + x, 0.05, PALLET.y)));
+                }
+                for department in Department::ALL {
+                    let area = department_area(department);
+                    for x in [-0.9, -0.6, 0.01, 0.6, 0.9] {
+                        let behind = Vec3::new(x, 0.1, SHELF_FROM_WALL / 2.0);
+                        assert!(filled(area.transform_point(behind)), "behind {x}");
+                    }
+                    let between = shelf_in_area(0).translation.with_x(0.01) + Vec3::Y * 0.1;
+                    assert!(filled(area.transform_point(between)), "between");
+                }
+            })
+            .unwrap();
+    }
+
+    #[test]
     fn there_is_space_to_walk_between_everything() {
         let rects = destinations();
         for (i, a) in rects.iter().enumerate() {

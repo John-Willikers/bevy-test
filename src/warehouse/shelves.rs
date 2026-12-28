@@ -16,11 +16,12 @@ pub fn spawn_shelves(mut props: Props) {
     for department in Department::ALL {
         let area = department_area(department);
         let parts = shelf_parts(department.color());
+        let closed = [parts.clone(), gaps()].concat();
         for index in 0..SHELVES_PER_AREA {
             let at = area * shelf_in_area(index);
             let shelf = props
                 .spawn_solid("Shelf", &parts, at)
-                .insert(Shelf { department, index })
+                .insert((Shelf { department, index }, solid(&closed)))
                 .id();
             for level in 0..SHELF_LEVELS {
                 props.commands.spawn((
@@ -69,6 +70,22 @@ fn shelf_parts(color: Color) -> Vec<Part> {
         ));
     }
     parts
+}
+
+/// The narrow gaps behind and beside a shelf. They are solid, so no item gets
+/// stuck in them.
+fn gaps() -> Vec<Part> {
+    let Vec3 { x, y, z } = SHELF_SIZE;
+    let (side, back) = (SHELF_GAP / 2.0, SHELF_FROM_WALL);
+    vec![
+        block(
+            [x + SHELF_GAP, y, back],
+            [0.0, y / 2.0, -(z + back) / 2.0],
+            WOOD,
+        ),
+        block([side, y, z], [-(x + side) / 2.0, y / 2.0, 0.0], WOOD),
+        block([side, y, z], [(x + side) / 2.0, y / 2.0, 0.0], WOOD),
+    ]
 }
 
 fn spawn_floor_mat(props: &mut Props, area: Transform, color: Color) {

@@ -52,6 +52,10 @@ pub const AREA_SIZE: Vec2 = Vec2::new(3.4, 1.7);
 pub const SHELVES_PER_AREA: u8 = 2;
 pub const SHELF_SIZE: Vec3 = Vec3::new(1.2, 2.4, 0.46);
 pub const SHELF_LEVELS: u8 = 6;
+/// Leaves room for the rail along the wall.
+pub const SHELF_FROM_WALL: f32 = 0.07;
+/// Between the two shelves of an area.
+pub const SHELF_GAP: f32 = 0.06;
 
 /// The corners that hold a potted plant.
 pub const PLANTS: [Vec2; 4] = [
@@ -107,12 +111,8 @@ pub fn department_area(department: Department) -> Transform {
 
 /// Relative to [`department_area`]. Shelf 0 is on the left.
 pub fn shelf_in_area(index: u8) -> Transform {
-    /// Leaves room for the rail along the wall.
-    const FROM_WALL: f32 = 0.07;
-    const GAP: f32 = 0.06;
-
-    let x = (index as f32 - 0.5) * (SHELF_SIZE.x + GAP);
-    Transform::from_xyz(x, 0.0, FROM_WALL + SHELF_SIZE.z / 2.0)
+    let x = (index as f32 - 0.5) * (SHELF_SIZE.x + SHELF_GAP);
+    Transform::from_xyz(x, 0.0, SHELF_FROM_WALL + SHELF_SIZE.z / 2.0)
 }
 
 /// How high the top of a shelf's board is.

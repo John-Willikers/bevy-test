@@ -308,7 +308,12 @@ pub fn spawn_pallet(mut props: Props) {
             WOOD,
         ));
     }
-    props.spawn_solid("Finished Pallet", &parts, on_floor(PALLET));
+    // Closed below, so no item slides out of reach.
+    let below = block([width, 0.10, depth], [0.0, 0.05, 0.0], DARK_WOOD);
+    let closed = [parts.clone(), vec![below]].concat();
+    props
+        .spawn_solid("Finished Pallet", &parts, on_floor(PALLET))
+        .insert(solid(&closed));
 
     // Corner marks painted on the floor around it.
     let mut marks = Vec::new();
