@@ -48,7 +48,7 @@ fn main() -> AppExit {
             shelving::ShelvingPlugin,
             ui::UiPlugin,
             audio::AudioPlugin,
-            save::SavePlugin,
+            save::SavePlugin::default(),
         ))
         .run()
 }

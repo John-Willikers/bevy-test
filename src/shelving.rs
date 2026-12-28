@@ -20,10 +20,11 @@ mod tests;
 use bevy::{camera::visibility::VisibilitySystems, prelude::*};
 
 use crate::{core::*, packing::Wobble};
-use places::{LandBox, LiftBox, SendBox};
+pub use motion::Landing;
+use places::{LandBox, LiftBox};
 // For loading a saved game.
 #[allow(unused_imports)]
-pub use places::{BoxPlace, PutBox};
+pub use places::{BoxPlace, PutBox, SendBox};
 
 /// Where a box starts to slide in, relative to a spot on a shelf: just in
 /// front of the shelf.
@@ -131,7 +132,8 @@ fn use_hands(
     }
 }
 
-fn land_boxes(mut commands: Commands, boxes: Query<Entity, With<motion::Landing>>) {
+/// Puts all boxes that are on their way in their places at once.
+pub fn land_boxes(mut commands: Commands, boxes: Query<Entity, With<Landing>>) {
     for entity in &boxes {
         commands.queue(LandBox(entity));
     }
