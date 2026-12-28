@@ -30,11 +30,41 @@ const FLIGHT_ARC: f32 = 0.25;
 /// How fast items move to their places in the basket.
 const SETTLE_RATE: f32 = 14.0;
 
+/// Seconds a shake lasts, how far it goes in view units, and its speed.
+const SHAKE_TIME: f32 = 0.35;
+const SHAKE_WIDTH: f32 = 0.05;
+const SHAKE_SPEED: f32 = 45.0;
+
+/// The small shake of a basket that is full.
+#[derive(Resource, Default)]
+pub struct BasketShake {
+    remaining: f32,
+}
+
+impl BasketShake {
+    pub fn start(&mut self) {
+        self.remaining = SHAKE_TIME;
+    }
+
+    #[cfg(test)]
+    pub fn is_shaking(&self) -> bool {
+        self.remaining > 0.0
+    }
+
+    /// Moves it on, and returns how far the basket is to the side.
+    fn advance(&mut self, seconds: f32) -> f32 {
+        self.remaining = (self.remaining - seconds).max(0.0);
+        let strength = self.remaining / SHAKE_TIME;
+        SHAKE_WIDTH * strength * (SHAKE_SPEED * self.remaining).sin()
+    }
+}
+
 pub struct BasketViewPlugin;
 
 impl Plugin for BasketViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_basket)
+        app.init_resource::<BasketShake>()
+            .add_systems(Startup, spawn_basket)
             .add_systems(
                 PostUpdate,
                 (fit_basket_to_capacity, move_view)
@@ -261,6 +291,7 @@ fn view_transform(eye: &GlobalTransform, projection: &Projection) -> Transform {
 fn move_view(
     time: Res<Time>,
     basket: Res<Basket>,
+    mut shake: ResMut<BasketShake>,
     camera: Single<(Entity, &Projection), With<PlayerCamera>>,
     mut transforms: ParamSet<(
         TransformHelper,
@@ -273,7 +304,8 @@ fn move_view(
     let Ok(eye) = transforms.p0().compute_global_transform(camera) else {
         return;
     };
-    let view = view_transform(&eye, projection);
+    let shift = Transform::from_xyz(shake.advance(time.delta_secs()), 0.0, 0.0);
+    let view = view_transform(&eye, projection) * shift;
     let layout = Layout::of(&basket);
     let settle = 1.0 - (-SETTLE_RATE * time.delta_secs()).exp();
 

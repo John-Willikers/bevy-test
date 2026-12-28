@@ -3,6 +3,8 @@
 mod basket_view;
 mod targeting;
 
+use basket_view::BasketShake;
+
 use avian3d::{dynamics::solver::islands::WakeBody, prelude::*};
 use bevy::{
     input::mouse::{AccumulatedMouseScroll, MouseScrollUnit},
@@ -14,6 +16,12 @@ use crate::core::*;
 /// Seconds between two items while the button is held.
 const COLLECT_INTERVAL: f32 = 0.12;
 
+/// How far in front of the eyes an item is dropped, if there is room.
+const DROP_DISTANCE: f32 = 1.0;
+/// Space kept between a dropped item and what is in front of it.
+const DROP_MARGIN: f32 = 0.02;
+/// Speed of a dropped item away from the player.
+const DROP_SPEED: f32 = 0.6;
 /// How far a touchpad scrolls to select the next item.
 const PIXELS_PER_STEP: f32 = 100.0;
 
@@ -24,7 +32,7 @@ impl Plugin for CarryPlugin {
         app.add_plugins((targeting::TargetingPlugin, basket_view::BasketViewPlugin))
             .add_systems(
                 Update,
-                (select_item, collect_items)
+                (select_item, drop_item, collect_items)
                     .chain()
                     .after(UpdateLookTarget)
                     .run_if(in_state(GameState::Playing)),
@@ -38,6 +46,8 @@ impl Plugin for CarryPlugin {
 struct Collecting {
     /// The press began while playing, not on a menu button.
     active: bool,
+    /// The full basket has already been shaken for this press.
+    refused: bool,
     /// Seconds until the next item.
     wait: f32,
 }
@@ -50,11 +60,13 @@ fn collect_items(
     items: Query<&Item>,
     mut basket: ResMut<Basket>,
     mut picked_up: MessageWriter<ItemPickedUp>,
+    mut shake: ResMut<BasketShake>,
     mut collecting: Local<Collecting>,
 ) {
     if buttons.just_pressed(MouseButton::Left) {
         *collecting = Collecting {
             active: true,
+            refused: false,
             wait: 0.0,
         };
     } else if !buttons.pressed(MouseButton::Left) {
@@ -71,7 +83,12 @@ fn collect_items(
     let Ok(item) = items.get(entity) else {
         return;
     };
-    if !basket.is_full() && basket.add(entity) {
+    if basket.is_full() {
+        if !collecting.refused {
+            collecting.refused = true;
+            shake.start();
+        }
+    } else if basket.add(entity) {
         collecting.wait = COLLECT_INTERVAL;
         commands.entity(entity).insert(Carried);
         picked_up.write(ItemPickedUp {
@@ -100,6 +117,74 @@ fn select_item(
     if steps != 0.0 {
         basket.select_by(steps as i32);
     }
+}
+
+/// Puts the selected item back in the world, in front of the player.
+fn drop_item(
+    mut commands: Commands,
+    keys: Res<ButtonInput<KeyCode>>,
+    spatial: SpatialQuery,
+    camera: Single<(Entity, &GlobalTransform), With<PlayerCamera>>,
+    parents: Query<&ChildOf>,
+    sensors: Query<(), With<Sensor>>,
+    items: Query<&Collider, (With<Item>, With<Carried>)>,
+    loose_items: Query<(), (With<Item>, Without<Carried>)>,
+    mut basket: ResMut<Basket>,
+) {
+    if !keys.just_pressed(KeyCode::KeyQ) {
+        return;
+    }
+    let Some(item) = basket.selected_item() else {
+        return;
+    };
+    let Ok(collider) = items.get(item) else {
+        return;
+    };
+    // In the basket, physics scales it down along with the item.
+    let mut collider = collider.clone();
+    collider.set_scale(Vec3::ONE, 10);
+
+    let (camera, eye) = *camera;
+    let origin = eye.translation();
+    // Forwards even when the player looks straight down or up.
+    let forward = Vec3::Y.cross(*eye.right()).normalize_or(Vec3::NEG_Z);
+    let rotation = Transform::default().looking_to(forward, Vec3::Y).rotation;
+    let height = eye.forward().y.clamp(-0.7, 0.2) - 0.2;
+    let direction = Dir3::new(forward + Vec3::Y * height).unwrap_or(Dir3::NEG_Z);
+
+    // Stop at the first obstacle, so it can't end up behind or inside a wall,
+    // the floor or another item.
+    let player = parents.root_ancestor(camera);
+    let around_eye = spatial.point_intersections(origin, &SpatialQueryFilter::DEFAULT);
+    let hit = spatial.cast_shape_predicate(
+        &collider,
+        origin,
+        rotation,
+        direction,
+        &ShapeCastConfig::from_max_distance(DROP_DISTANCE),
+        &SpatialQueryFilter::DEFAULT,
+        &|entity| {
+            !sensors.contains(entity)
+                && parents.root_ancestor(entity) != player
+                && (loose_items.contains(entity) || !around_eye.contains(&entity))
+        },
+    );
+    let distance = hit.map_or(DROP_DISTANCE, |hit| (hit.distance - DROP_MARGIN).max(0.0));
+    let position = origin + direction * distance;
+    let transform = Transform::from_translation(position).with_rotation(rotation);
+
+    basket.remove(item);
+    commands
+        .entity(item)
+        .insert((
+            transform,
+            GlobalTransform::from(transform),
+            Position(position),
+            Rotation(rotation),
+            LinearVelocity(forward * DROP_SPEED),
+            AngularVelocity::ZERO,
+        ))
+        .remove::<(Carried, RigidBodyDisabled, ColliderDisabled)>();
 }
 
 fn leave_physics(
@@ -325,5 +410,118 @@ mod tests {
         app.world_mut().entity_mut(lower).insert(Carried);
         step(&mut app, 2 * SECOND);
         assert!(height(&app) < 0.1, "{}", height(&app));
+    }
+
+    /// A basket that is exactly full, with items of different kinds.
+    fn fill(app: &mut App, count: usize) -> Vec<Entity> {
+        app.world_mut().resource_mut::<Basket>().capacity = count;
+        let items: Vec<Entity> = (0..count)
+            .map(|index| {
+                let kind = (index * 5 % 96) as u8;
+                let item = spawn_test_item(app, kind, Transform::from_xyz(0.0, 0.5, 3.0));
+                assert!(app.world_mut().resource_mut::<Basket>().add(item));
+                app.world_mut().entity_mut(item).insert(Carried);
+                item
+            })
+            .collect();
+        step(app, SECOND);
+        items
+    }
+
+    fn turn_camera(app: &mut App, pitch: f32) {
+        let mut cameras = app
+            .world_mut()
+            .query_filtered::<&mut Transform, With<PlayerCamera>>();
+        cameras.single_mut(app.world_mut()).unwrap().rotation = Quat::from_rotation_x(pitch);
+        step(app, 1);
+    }
+
+    #[test]
+    fn dropped_items_land_on_the_floor_at_their_own_size() {
+        for pitch in [0.0, -1.5, 1.5] {
+            let mut app = test_app();
+            let items = fill(&mut app, 24);
+            turn_camera(&mut app, pitch);
+            for _ in 0..24 {
+                press(&mut app, KeyCode::KeyQ);
+                release(&mut app, KeyCode::KeyQ);
+                step(&mut app, 4);
+            }
+            assert!(basket(&app).items.is_empty());
+            step(&mut app, 10 * SECOND);
+
+            for item in items {
+                let entity = app.world().entity(item);
+                let transform = entity.get::<Transform>().unwrap();
+                let place = transform.translation;
+                assert!((0.02..0.8).contains(&place.y), "{place} at pitch {pitch}");
+                // Round items may roll away a little.
+                assert!(place.xz().length() < 8.0, "{place} at pitch {pitch}");
+                assert_eq!(transform.scale, Vec3::ONE);
+                assert_eq!(entity.get::<Collider>().unwrap().scale(), Vec3::ONE);
+                assert!(!entity.contains::<Carried>());
+                assert!(!entity.contains::<RigidBodyDisabled>());
+                assert!(!entity.contains::<ColliderDisabled>());
+            }
+        }
+    }
+
+    #[test]
+    fn a_dropped_item_stays_on_this_side_of_a_wall() {
+        let mut app = test_app();
+        app.world_mut().spawn((
+            RigidBody::Static,
+            Collider::cuboid(4.0, 4.0, 0.1),
+            ahead(0.5),
+        ));
+        let items = fill(&mut app, 12);
+        for _ in 0..12 {
+            press(&mut app, KeyCode::KeyQ);
+            release(&mut app, KeyCode::KeyQ);
+            step(&mut app, 4);
+        }
+        step(&mut app, 5 * SECOND);
+        for item in items {
+            let place = app.world().get::<Transform>(item).unwrap().translation;
+            assert!(place.z > -0.45 && place.y > 0.0, "{place}");
+        }
+    }
+
+    #[test]
+    fn a_dropped_item_can_be_picked_up_again() {
+        let mut app = test_app();
+        let items = fill(&mut app, 1);
+        turn_camera(&mut app, -0.8);
+        press(&mut app, KeyCode::KeyQ);
+        release(&mut app, KeyCode::KeyQ);
+        step(&mut app, 2 * SECOND);
+        let place = app.world().get::<Transform>(items[0]).unwrap().translation;
+        let mut cameras = app
+            .world_mut()
+            .query_filtered::<&mut Transform, With<PlayerCamera>>();
+        cameras
+            .single_mut(app.world_mut())
+            .unwrap()
+            .look_at(place, Vec3::Y);
+        step(&mut app, 2);
+        press(&mut app, MouseButton::Left);
+        assert_eq!(basket(&app).items, items);
+    }
+
+    #[test]
+    fn a_full_basket_shakes_and_picks_up_nothing() {
+        let mut app = test_app();
+        let items = spawn_row(&mut app, 3);
+        app.world_mut().resource_mut::<Basket>().capacity = 2;
+        press(&mut app, MouseButton::Left);
+        step(&mut app, 12);
+        assert!(!app.world().resource::<BasketShake>().is_shaking());
+        step(&mut app, 8);
+        assert!(app.world().resource::<BasketShake>().is_shaking());
+        step(&mut app, 2 * SECOND);
+        assert!(!app.world().resource::<BasketShake>().is_shaking());
+
+        assert_eq!(basket(&app).items, items[..2]);
+        assert!(!app.world().entity(items[2]).contains::<Carried>());
     }
 }
