@@ -132,6 +132,10 @@ pub struct Item {
 }
 
 /// The item is in the player's basket and out of the physics simulation.
+///
+/// Adding this takes a loose or packed item out of physics and its parent and
+/// flies it into the basket view; `carry.rs` then moves it every frame.
+/// Removing it leaves the item where it is, still out of physics.
 #[derive(Component, Debug, Default, Clone, Copy, Reflect)]
 #[reflect(Component)]
 pub struct Carried;
@@ -225,6 +229,42 @@ impl Default for Basket {
             selected: 0,
             capacity: STARTING_BASKET_CAPACITY,
         }
+    }
+}
+
+impl Basket {
+    pub fn is_full(&self) -> bool {
+        self.items.len() >= self.capacity
+    }
+
+    pub fn selected_item(&self) -> Option<Entity> {
+        self.items.get(self.selected).copied()
+    }
+
+    /// Adds the item if there is room, and tells whether it did. The selected
+    /// item stays selected. The caller also gives the item [`Carried`].
+    #[must_use]
+    pub fn add(&mut self, item: Entity) -> bool {
+        if self.is_full() || self.items.contains(&item) {
+            return false;
+        }
+        self.items.push(item);
+        true
+    }
+
+    /// Takes the item out, and tells whether it was there. The selected item
+    /// stays selected; if it is the one that leaves, the next one takes its
+    /// place. The caller also removes [`Carried`] from the item.
+    pub fn remove(&mut self, item: Entity) -> bool {
+        let Some(index) = self.items.iter().position(|&other| other == item) else {
+            return false;
+        };
+        self.items.remove(index);
+        if index < self.selected {
+            self.selected -= 1;
+        }
+        self.selected = self.selected.min(self.items.len().saturating_sub(1));
+        true
     }
 }
 
